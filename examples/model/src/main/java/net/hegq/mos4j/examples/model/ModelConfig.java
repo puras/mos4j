@@ -1,8 +1,9 @@
 package net.hegq.mos4j.examples.model;
 
+import net.hegq.mos4j.model.assembly.Protocol;
+
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Function;
 
 /**
@@ -25,7 +26,7 @@ import java.util.function.Function;
 public final class ModelConfig {
 
     /** 选哪个方言（{@code openai} | {@code anthropic} | {@code gemini}）——换协议只改这一行。 */
-    public static final String PROTOCOL = "openai";
+    public static final String PROTOCOL = Protocol.OPENAI.id();
 
     /** 系统提示词（纯模型照样可以带：system 消息就是消息列表的第一条）。 */
     public static final String SYSTEM_PROMPT = "你是 MoS4J 的纯模型示例助手。回答要短。";
@@ -42,7 +43,7 @@ public final class ModelConfig {
     public static final String OPENAI_MODEL = "";
 
     /** OpenAI 方言的缺省模型名（常量与环境变量都没给时用它）。 */
-    public static final String DEFAULT_OPENAI_MODEL = "qwen3.8-27b";
+    public static final String DEFAULT_OPENAI_MODEL = Protocol.OPENAI.defaultModel();
 
     // --------------------------------------------------------- 连接常量（Anthropic 方言）
 
@@ -56,7 +57,7 @@ public final class ModelConfig {
     public static final String ANTHROPIC_MODEL = "";
 
     /** Anthropic 方言的缺省模型名。 */
-    public static final String DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-5";
+    public static final String DEFAULT_ANTHROPIC_MODEL = Protocol.ANTHROPIC.defaultModel();
 
     // ------------------------------------------------------------ 连接常量（Gemini 方言）
 
@@ -70,28 +71,28 @@ public final class ModelConfig {
     public static final String GEMINI_MODEL = "";
 
     /** Gemini 方言的缺省模型名。 */
-    public static final String DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+    public static final String DEFAULT_GEMINI_MODEL = Protocol.GEMINI.defaultModel();
 
     // ---------------------------------------------------------------- 环境变量名（唯一真源）
 
     /** OpenAI 密钥的环境变量名。 */
-    public static final String ENV_OPENAI_API_KEY = "OPENAI_API_KEY";
+    public static final String ENV_OPENAI_API_KEY = Protocol.OPENAI.apiKeyEnv();
     /** OpenAI 基地址的环境变量名。 */
-    public static final String ENV_OPENAI_BASE_URL = "OPENAI_BASE_URL";
+    public static final String ENV_OPENAI_BASE_URL = Protocol.OPENAI.baseUrlEnv();
     /** OpenAI 模型名的环境变量名。 */
-    public static final String ENV_OPENAI_MODEL = "OPENAI_MODEL";
+    public static final String ENV_OPENAI_MODEL = Protocol.OPENAI.modelEnv();
     /** Anthropic 密钥的环境变量名。 */
-    public static final String ENV_ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY";
+    public static final String ENV_ANTHROPIC_API_KEY = Protocol.ANTHROPIC.apiKeyEnv();
     /** Anthropic 基地址的环境变量名。 */
-    public static final String ENV_ANTHROPIC_BASE_URL = "ANTHROPIC_BASE_URL";
+    public static final String ENV_ANTHROPIC_BASE_URL = Protocol.ANTHROPIC.baseUrlEnv();
     /** Anthropic 模型名的环境变量名。 */
-    public static final String ENV_ANTHROPIC_MODEL = "ANTHROPIC_MODEL";
+    public static final String ENV_ANTHROPIC_MODEL = Protocol.ANTHROPIC.modelEnv();
     /** Gemini 密钥的环境变量名。 */
-    public static final String ENV_GEMINI_API_KEY = "GEMINI_API_KEY";
+    public static final String ENV_GEMINI_API_KEY = Protocol.GEMINI.apiKeyEnv();
     /** Gemini 基地址的环境变量名。 */
-    public static final String ENV_GEMINI_BASE_URL = "GEMINI_BASE_URL";
+    public static final String ENV_GEMINI_BASE_URL = Protocol.GEMINI.baseUrlEnv();
     /** Gemini 模型名的环境变量名。 */
-    public static final String ENV_GEMINI_MODEL = "GEMINI_MODEL";
+    public static final String ENV_GEMINI_MODEL = Protocol.GEMINI.modelEnv();
 
     // ---------------------------------------------------------------------- 运行参数
 
@@ -134,7 +135,7 @@ public final class ModelConfig {
     }
 
     /** 支持的方言名（报错时照抄，避免各处自己拼清单）。 */
-    public static final List<String> PROTOCOLS = List.of("openai", "anthropic", "gemini");
+    public static final List<String> PROTOCOLS = Protocol.ids();
 
     /**
      * 解析成一份可直接交给注册表的连接配置（三档取值见类注释）。
@@ -157,17 +158,17 @@ public final class ModelConfig {
      */
     static Provider provider(String protocol, Function<String, String> getenv) {
         Function<String, String> env = getenv == null ? name -> null : getenv;
-        EnvNames names = envNames(protocol);
-        return switch (safeLower(protocol)) {
-            case "openai" -> resolve("openai", OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL,
-                    DEFAULT_OPENAI_MODEL, names.apiKey(), names.baseUrl(), names.model(), env);
-            case "anthropic" -> resolve("anthropic", ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL,
-                    ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL, names.apiKey(), names.baseUrl(),
-                    names.model(), env);
-            case "gemini" -> resolve("gemini", GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODEL,
-                    DEFAULT_GEMINI_MODEL, names.apiKey(), names.baseUrl(), names.model(), env);
-            default -> throw new IllegalStateException("mos4j-example: 未支持的协议 " + protocol
-                    + "（支持: " + String.join(" / ", PROTOCOLS) + "）");
+        Protocol dialect = resolveProtocol(protocol);
+        return switch (dialect) {
+            case OPENAI -> resolve(dialect.id(), OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL,
+                    DEFAULT_OPENAI_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
+                    dialect.modelEnv(), env);
+            case ANTHROPIC -> resolve(dialect.id(), ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL,
+                    ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL, dialect.apiKeyEnv(),
+                    dialect.baseUrlEnv(), dialect.modelEnv(), env);
+            case GEMINI -> resolve(dialect.id(), GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODEL,
+                    DEFAULT_GEMINI_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
+                    dialect.modelEnv(), env);
         };
     }
 
@@ -191,16 +192,23 @@ public final class ModelConfig {
      * @throws IllegalStateException 未知方言
      */
     static EnvNames envNames(String protocol) {
-        return switch (safeLower(protocol)) {
-            case "openai" -> new EnvNames(ENV_OPENAI_API_KEY, ENV_OPENAI_BASE_URL,
-                    ENV_OPENAI_MODEL);
-            case "anthropic" -> new EnvNames(ENV_ANTHROPIC_API_KEY, ENV_ANTHROPIC_BASE_URL,
-                    ENV_ANTHROPIC_MODEL);
-            case "gemini" -> new EnvNames(ENV_GEMINI_API_KEY, ENV_GEMINI_BASE_URL,
-                    ENV_GEMINI_MODEL);
-            default -> throw new IllegalStateException("mos4j-example: 未支持的协议 " + protocol
+        Protocol dialect = resolveProtocol(protocol);
+        return new EnvNames(dialect.apiKeyEnv(), dialect.baseUrlEnv(), dialect.modelEnv());
+    }
+
+    /**
+     * 协议名 → 协议枚举（未知方言当场拒绝）。
+     *
+     * <p><b>不静默挑一个默认协议</b>：挑错了就是拿密钥打错的服务端。
+     * 协议清单在模型域那一份真源里（{@link Protocol}），示例不再自己抄一份名字表。
+     */
+    static Protocol resolveProtocol(String protocol) {
+        try {
+            return Protocol.fromId(protocol);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("mos4j-example: 未支持的协议 " + protocol
                     + "（支持: " + String.join(" / ", PROTOCOLS) + "）");
-        };
+        }
     }
 
     /**
@@ -253,9 +261,5 @@ public final class ModelConfig {
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
-    }
-
-    private static String safeLower(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
     }
 }

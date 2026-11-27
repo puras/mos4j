@@ -398,10 +398,9 @@ public final class ModelExample {
      * @return 助手回答文本
      */
     public static String run(String protocol, ChatModel model, String question) {
-        return switch (safeLower(protocol)) {
-            case "openai", "anthropic", "gemini" -> chatOnce(model, question);
-            default -> throw new IllegalStateException("mos4j-example: 未支持的协议 " + protocol
-                    + "（openai / anthropic / gemini）");
+        // 协议清单在模型域那一份真源里（Protocol），示例不再自己抄一份名字表。
+        return switch (ModelConfig.resolveProtocol(protocol)) {
+            case OPENAI, ANTHROPIC, GEMINI -> chatOnce(model, question);
         };
     }
 

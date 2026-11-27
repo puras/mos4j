@@ -1,5 +1,8 @@
 package net.hegq.mos4j.examples.model;
 
+import net.hegq.mos4j.model.assembly.ChatModels;
+import net.hegq.mos4j.model.assembly.Protocol;
+import net.hegq.mos4j.model.assembly.ProviderConfig;
 import net.hegq.mos4j.model.catalog.ModelOption;
 import net.hegq.mos4j.model.catalog.ModelRegistry;
 import net.hegq.mos4j.model.chat.ChatModel;
@@ -8,12 +11,6 @@ import net.hegq.mos4j.model.decorate.CachingChatModel;
 import net.hegq.mos4j.model.decorate.FallbackChatModel;
 import net.hegq.mos4j.model.decorate.LoggingChatModel;
 import net.hegq.mos4j.model.decorate.TimeoutChatModel;
-import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicChatModel;
-import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicConfig;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiConfig;
-import net.hegq.mos4j.model.protocol.openai.chat.OpenAiChatModel;
-import net.hegq.mos4j.model.protocol.openai.chat.OpenAiConfig;
 import net.hegq.mos4j.model.retry.RetryPolicy;
 import net.hegq.mos4j.model.retry.RetryingChatModel;
 
@@ -43,9 +40,9 @@ import java.util.function.Consumer;
 public final class ModelSurface {
 
     /** 注册表里的配置键名（约定：{@code api_key} / {@code base_url} / {@code model}）。 */
-    public static final String KEY_API_KEY = "api_key";
-    public static final String KEY_BASE_URL = "base_url";
-    public static final String KEY_MODEL = "model";
+    public static final String KEY_API_KEY = ProviderConfig.KEY_API_KEY;
+    public static final String KEY_BASE_URL = ProviderConfig.KEY_BASE_URL;
+    public static final String KEY_MODEL = ProviderConfig.KEY_MODEL;
 
     private ModelSurface() {
     }
@@ -54,6 +51,9 @@ public final class ModelSurface {
 
     /**
      * 提供方注册表：名字 → 工厂。三个方言预注册。
+     *
+     * <p><b>它就是模型域那一份标准注册表</b>（{@link ChatModels#standardRegistry()}）：
+     * 协议清单、缺省模型名、配置键名都在模型域有一份真源，示例不再自己抄一份。
      *
      * <p>注册表<b>只做映射</b>：它产出的是裸模型，不认识协议差异，也不装横切能力
      * （日志 / 超时 / 降级由 {@link #decorate} 显式叠加）。
@@ -64,17 +64,7 @@ public final class ModelSurface {
      * @return 注册了 openai / anthropic / gemini 的注册表
      */
     public static ModelRegistry registry() {
-        ModelRegistry registry = new ModelRegistry();
-        registry.register("openai", config -> new OpenAiChatModel(OpenAiConfig.of(
-                config.get(KEY_API_KEY), config.get(KEY_BASE_URL),
-                valueOr(config.get(KEY_MODEL), ModelConfig.DEFAULT_OPENAI_MODEL))));
-        registry.register("anthropic", config -> new AnthropicChatModel(AnthropicConfig.of(
-                config.get(KEY_API_KEY), config.get(KEY_BASE_URL),
-                valueOr(config.get(KEY_MODEL), ModelConfig.DEFAULT_ANTHROPIC_MODEL))));
-        registry.register("gemini", config -> new GeminiChatModel(GeminiConfig.of(
-                config.get(KEY_API_KEY), config.get(KEY_BASE_URL),
-                valueOr(config.get(KEY_MODEL), ModelConfig.DEFAULT_GEMINI_MODEL))));
-        return registry;
+        return ChatModels.standardRegistry();
     }
 
     /**
@@ -92,9 +82,9 @@ public final class ModelSurface {
     public static List<ModelOption<ChatModel>> catalog(ChatModel openai, ChatModel anthropic,
                                                        ChatModel gemini) {
         return List.of(
-                ModelOption.chat("openai", "OpenAI 方言", openai),
-                ModelOption.chat("anthropic", "Anthropic 方言", anthropic),
-                ModelOption.chat("gemini", "Gemini 方言", gemini));
+                ModelOption.chat(Protocol.OPENAI.id(), "OpenAI 方言", openai),
+                ModelOption.chat(Protocol.ANTHROPIC.id(), "Anthropic 方言", anthropic),
+                ModelOption.chat(Protocol.GEMINI.id(), "Gemini 方言", gemini));
     }
 
     // ------------------------------------------------------------ 横切能力（装饰器）
@@ -167,22 +157,8 @@ public final class ModelSurface {
 
     // ------------------------------------------------------------------ 内部
 
-    private static String valueOr(String value, String fallback) {
-        return value == null || value.isBlank() ? fallback : value;
-    }
-
     /** 注册表配置的键名一览（宿主拼配置时照抄，避免各处写错字符串）。 */
     public static Map<String, String> config(String apiKey, String baseUrl, String model) {
-        Map<String, String> config = new java.util.LinkedHashMap<>();
-        putIfPresent(config, KEY_API_KEY, apiKey);
-        putIfPresent(config, KEY_BASE_URL, baseUrl);
-        putIfPresent(config, KEY_MODEL, model);
-        return Map.copyOf(config);
-    }
-
-    private static void putIfPresent(Map<String, String> config, String key, String value) {
-        if (value != null && !value.isBlank()) {
-            config.put(key, value);
-        }
+        return ProviderConfig.of(apiKey, baseUrl, model).toMap();
     }
 }

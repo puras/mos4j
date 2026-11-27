@@ -435,3 +435,60 @@
 
 异步任务与产物的真场景示例（提交 → 轮询 → 取产物）随第一个非 chat kind 落地时单独立模块；
 届时复用同一套口径（刷新一次归框架、节奏与超时归宿主、产物不自己写文件）。
+
+---
+
+## 未发布 —— 模型装配单一真源（`model.assembly`）+ Describe 报提供方（2026-11-26）
+
+> 动因：协议名、提供方 id、环境变量名、缺省模型名各有各的抄本（门面一份、CLI 的 `switch` 一份、
+> starter 的变量名表一份、示例的 `ModelConfig` 又一份）。每一份都「看着对」，
+> 但漂移的结果是「拿密钥打错的服务端」或「静默跑到别家模型上」。
+
+### 新增：`net.hegq.mos4j.model.assembly`
+
+- **`Protocol`**：协议枚举——提供方 id（`openai` / `anthropic` / `gemini`）、缺省模型名
+  （`gpt-4o-mini` / `claude-sonnet-4-5` / `gemini-2.0-flash`）、环境变量名（`name() + "_API_KEY"` 等）
+  都从它派生；`fromId(String)` 大小写不敏感，未知协议 **fail-closed** 并列出支持的名字。
+- **`ProviderConfig`**：跨协议共通的三个值（`api_key` / `base_url` / `model`），Map 双向转换，
+  空值不写进配置表，`toString()` 给密钥打码。
+- **`ChatModels`**：`of(Protocol, ProviderConfig)` 装裸模型、`ofGemini(config, requireFinish)` 单独开逃生阀口、
+  `standardRegistry()` 产出三协议标准注册表。
+  另有**按协议的专用入口**：`ofOpenAI` / `ofAnthropic` / `ofGemini` 返回**具体类型**
+  （协议在编译期定死时用：名字直白，协议专属能力不用强转）；泛型 `of` 服务「协议来自配置 / 注册表」的场景。
+- **分工写进类型里**：模型域**不读环境变量、不要求密钥、不装装饰器**；
+  这些是宿主策略（`Mos4j.defaultModel` / starter）。工厂替宿主开横切能力，
+  就会出现「一次输入多次调用」而审计里看不出来。
+
+### 变更
+
+- **`ChatModel.provider()`**（缺省方法）：标准方言模型报协议 id；`ChatModelDecorator` /
+  `RetryingChatModel` / `SwitchableChatModel` 透传；`GeminiChatModel` 补 `requireFinish()` 读回。
+- **`Agent.describe().modelProvider()` 改口径**：从「实现类名」（`OpenAiChatModel`）改为
+  「提供方 id」（`openai`）。套了重试 / 超时 / 观测之后类名会变，提供方不会；
+  宿主自带的模型没有协议概念，仍报自己的类名。
+- **门面 `Mos4j.Protocol` 变适配层**：每个常量绑着 `assembly.Protocol` 的同一个枚举值
+  （`toProtocol()` / `fromProtocol(...)` / `fromId(...)` / `ids()`），不再是一份独立清单；
+  `Mos4j.defaultModel(...)` 保留环境变量兜底、密钥校验与 Gemini `requireFinish` 语义，内部委托 `ChatModels`。
+- **CLI**：`--protocol` 改走 `Protocol.fromId(...)`，未知协议报「未知协议 + 支持清单」。
+- **Spring Starter**：`apiKeyEnvNames()` / `environmentSnapshot()` 遍历协议枚举取变量名
+  （不再写死三行）；缺密钥报错里的协议名改用 `id()`。
+- **`examples/model`**：`ModelSurface.registry()` 委托 `ChatModels.standardRegistry()`（去掉自建注册表）；
+  `ModelConfig` 的 `ENV_*` / `DEFAULT_*_MODEL` / `PROTOCOLS` / `PROTOCOL` 改为引用 `assembly.Protocol`；
+  未知协议仍报 `IllegalStateException`（示例自己的文案）。
+- **注意**：`ModelConfig.DEFAULT_OPENAI_MODEL` 从本机网关名 `qwen3.8-27b` 改回框架缺省 `gpt-4o-mini`——
+  示例不再持有一份平台特定的副本。`ModelDemo` 里的一次性网关凭据原样留在该文件，未扩散到框架代码 / 文档 / 日志。
+
+### 测试与基线
+
+- 新增 `AssemblyTruthTest` **24 条**（模型域：协议清单 / 变量名 / 缺省模型名 / `fromId` fail-closed /
+  配置键往返与空值 / 密钥打码 / 三协议裸模型与 `provider()` / 三个专用入口与泛型入口装配一致 /
+  缺省模型名真的进请求体（本地假端点）/ Gemini 逃生阀读回 /
+  标准注册表名字与未知名字 fail-closed / 注册表不装装饰器），
+  model **148 → 172**。
+- 新增 `Mos4jAssemblyTest` **12 条**（门面协议与模型域一一对应 / `fromId` / 环境变量兜底落到请求 /
+  缺密钥报变量名 / Gemini 逃生阀真的传到模型 / 非 Gemini 报错 / Describe 报 provider id 且装饰器不改它 /
+  宿主自带模型报自己类名）+ `MainTest` 未知协议 1 条，agent **207 → 220**。
+- `Mos4jProtocolKnobsTest` 的 Gemini 断言从「类名含 Gemini」改为「provider id 恰为 `gemini`」（口径收紧）。
+- 四套 reactor 复跑（2026-11-26）：默认 **1017 / 0 / 0 / 7**、`-Pstarter` **1041**、
+  `-Pexamples` **1078**、`-Pexamples,mcp` **1081**，均为 `0 失败 / 0 错误`。
+- 环境备注：本机沙箱禁写 `~/.m2`，`dependency:analyze` 仍未执行（不是无告警，是没跑成）。

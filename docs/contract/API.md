@@ -673,7 +673,9 @@ public interface Planner {
 
 // ---- mos4j-agent：门面（T6.10）----
 public final class Mos4j {
-    public enum Protocol { OPENAI, ANTHROPIC, GEMINI }   // 缺省 OPENAI
+    // 协议适配层：每个常量绑着模型域 net.hegq.mos4j.model.assembly.Protocol 的同一个枚举值
+    // （toProtocol() / fromProtocol(...) / fromId(String) / ids()）；缺省 OPENAI
+    public enum Protocol { OPENAI, ANTHROPIC, GEMINI }
     public static Builder builder();
     public Agent agent();                                // 一次依赖拿到可跑 Agent
     public JsonlPersistence persistence();
@@ -1380,6 +1382,109 @@ public interface StreamTermination<T> {
 #### 3.21.5 验证
 
 - 「mos4j-model」20 类 / **148 用例**（新增 `ModelOptionTest` 7 条）；`mos4j-agent` **207**（新增 kind 校验 1 条）；全仓 **980 用例**（core 20 / model 148 / runtime 99（7 跳过）/ tool 359 / session 147 / agent 207），**0 失败 / 0 错误**；`./mvnw verify` 绿。
+
+### 3.22 模型装配单一真源：`net.hegq.mos4j.model.assembly`（2026-11-26 已落地）
+
+> **动因**：协议名、提供方 id、环境变量名、缺省模型名原来各有各的抄本——
+> 门面 `Mos4j.Protocol` 一份、CLI 的 `switch` 一份、starter 的变量名表一份、
+> 示例的 `ModelConfig` 又一份。每一份都「看着对」，但它们迟早会在某个协议上漂移，
+> 而漂移的表现是「拿密钥打错的服务端」或「静默跑到别家模型上」。
+
+#### 3.22.1 三件套
+
+```java
+package net.hegq.mos4j.model.assembly;
+
+// 协议枚举：名称 / 提供方 id / 环境变量名 / 缺省模型名的唯一真源
+public enum Protocol {
+    OPENAI("openai", "gpt-4o-mini"), ANTHROPIC("anthropic", "claude-sonnet-4-5"),
+    GEMINI("gemini", "gemini-2.0-flash");
+    public String id();                 // 注册表名字 / 配置里的 provider 值
+    public String defaultModel();       // 宿主没给模型名时用
+    public String apiKeyEnv();          // name() + "_API_KEY"
+    public String baseUrlEnv();         // name() + "_BASE_URL"
+    public String modelEnv();           // name() + "_MODEL"
+    public static Protocol fromId(String id);   // 大小写不敏感；未知 → 异常（列出支持的名字）
+    public static List<String> ids();
+}
+
+// 连接配置：跨协议共通的三个值（都可空）
+public record ProviderConfig(String apiKey, String baseUrl, String model) {
+    public static final String KEY_API_KEY = "api_key";
+    public static final String KEY_BASE_URL = "base_url";
+    public static final String KEY_MODEL = "model";
+    public static ProviderConfig of(String apiKey, String baseUrl, String model);
+    public static ProviderConfig from(Map<String, String> config);  // 缺键 = null
+    public Map<String, String> toMap();    // 空值不写（塞空串等于谎称「有鉴权、值是空」）
+    // toString() 给密钥打码
+}
+
+// 标准工厂：协议 → 裸模型
+public final class ChatModels {
+    // 协议在编译期定死时：名字直白，且返回具体类型（协议专属能力直接调，不用强转）
+    public static OpenAiChatModel ofOpenAI(ProviderConfig config);
+    public static AnthropicChatModel ofAnthropic(ProviderConfig config);
+    public static GeminiChatModel ofGemini(ProviderConfig config);   // 缺省要求结束原因
+    public static GeminiChatModel ofGemini(ProviderConfig config, boolean requireFinish);
+    // 协议来自配置 / 注册表时（运行时才知道是哪家）
+    public static ChatModel of(Protocol protocol, ProviderConfig config);
+    public static ModelRegistry standardRegistry();   // openai / anthropic / gemini
+}
+```
+
+#### 3.22.2 分层口径（谁做什么，不许越界）
+
+| 层 | 读环境变量 | 要求密钥 | 装装饰器 | 缺省模型名 |
+|---|---|---|---|---|
+| `ChatModels` / `ModelRegistry`（模型域） | **不读** | **不要求** | **不装** | 用 `Protocol.defaultModel()` |
+| `Mos4j.defaultModel(...)`（门面 = 宿主策略） | 读（`Protocol.*Env()`） | 要求，缺了就报变量名 | 不装 | 同左 |
+| Spring Starter | 读（同一份变量名） | 要求，缺了就报变量名 | 不装 | 同左 |
+| 调用方（宿主） | 自己定 | 自己定 | 显式叠加（`decorate`） | 自己定 |
+
+- **装配与宿主策略分离**：模型域只回答「协议缺省是什么」，不替你决定「密钥必需与否」——
+  所以同一个工厂既能被宿主装配（读环境变量兜底），也能被测试直接构造（不碰环境）。
+- **产出的是裸模型**：重试 / 超时 / 降级 / 观测必须由调用方显式叠加；
+  工厂替宿主打开横切能力，就会出现「一次输入多次调用」而审计里看不出来。
+- **注册表只做映射**：`standardRegistry()` 就是 `name → factory`，未知名字 fail-closed 并列出已注册的名字。
+- **Gemini 逃生阀单独入口**：`ofGemini(config, requireFinish)` 而不是「所有协议都收这个参数再判断」，
+  让「给非 Gemini 设一个不生效的开关」在类型上就做不到。
+- **两个入口形状**：`ofOpenAI` / `ofAnthropic` / `ofGemini` 返回**具体类型**（协议在编译期定死时用）；
+  泛型 `of(Protocol, ProviderConfig)` 服务「协议来自配置 / 注册表」的场景（那时没法静态挑一个方法）。
+
+#### 3.22.3 各层怎么派生（都指向同一份真源）
+
+| 消费方 | 用法 |
+|---|---|
+| `Mos4j.Protocol`（门面） | 每个常量**绑着** `assembly.Protocol` 的同一个枚举值（`toProtocol()` / `fromProtocol(...)` / `fromId(...)` / `ids()`）；**不是副本** |
+| `Mos4j.defaultModel(...)` | 环境变量兜底 + 密钥校验后委托 `ChatModels.of(...)` / `ofGemini(...)`；`requireFinish` 只对 Gemini 生效（用错 → fail-fast，文案不变） |
+| CLI `--protocol` | `Mos4j.Protocol.fromId(...)`；未知协议当场拒绝并列出支持的协议名 |
+| Spring Starter | `apiKeyEnvNames()` / `environmentSnapshot()` 遍历 `Mos4j.Protocol.values()` 取变量名（不再写死三行） |
+| `examples/model` | `ModelSurface.registry()` 委托 `ChatModels.standardRegistry()`；`ModelConfig` 的 `ENV_*` / `DEFAULT_*_MODEL` / `PROTOCOLS` 引用 `assembly.Protocol` |
+
+#### 3.22.4 `ChatModel.provider()`：Describe 报提供方，不报类名
+
+```java
+public interface ChatModel {
+    default String provider() { return getClass().getSimpleName(); }  // 宿主自带模型的缺省
+}
+```
+
+- 标准方言模型报协议 id（`openai` / `anthropic` / `gemini`）——与注册表名字、配置里的 `provider` 值同源。
+- `ChatModelDecorator` / `RetryingChatModel` / `SwitchableChatModel` **透传** `provider()`：
+  套了重试 / 超时 / 观测之后类名会变，提供方不会。
+- **行为变更（相对 0.1.0 早期）**：`Agent.describe().modelProvider()` 从「实现类名」
+  （如 `OpenAiChatModel`）改为「提供方 id」（`openai`）。宿主自带的模型没有协议概念，仍报自己的类名。
+
+#### 3.22.5 验证
+
+- 「mos4j-model」新增 `AssemblyTruthTest` **24 条**（协议清单 / 环境变量名 / 缺省模型名 / `fromId` 大小写与 fail-closed /
+  配置键往返与空值 / 密钥打码 / 三协议裸模型与 `provider()` / 三个专用入口与泛型入口装配一致 /
+  缺省模型名落到请求体（本地假端点）/ Gemini 逃生阀读回 /
+  标准注册表名字顺序与未知名字 fail-closed），model **148 → 172**；
+- 「mos4j-agent」新增 `Mos4jAssemblyTest` **12 条**（门面协议与模型域一一对应 / `fromId` / 环境变量兜底落到请求 /
+  缺密钥报变量名 / Gemini 逃生阀真的传到模型 / 非 Gemini 报错 / Describe 报 provider id 且装饰器不改它 /
+  宿主自带模型报自己类名）+ `MainTest` 未知协议 1 条，agent **207 → 220**；
+- 四套 reactor 复跑（2026-11-26）：默认 **1017 / 0 / 0 / 7**、`-Pstarter` **1041**、`-Pexamples` **1078**、`-Pexamples,mcp` **1081**，均为 `0 失败 / 0 错误`。
 
 ---
 
