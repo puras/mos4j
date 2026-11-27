@@ -81,6 +81,12 @@ public final class OpenAiChatModel implements ChatModel {
                 Capability.STRUCTURED_OUTPUT, Capability.MULTIMODAL, Capability.REASONING);
     }
 
+    /** 提供方 id（Describe 快照报它：协议名，不是类名）。 */
+    @Override
+    public String provider() {
+        return PROVIDER;
+    }
+
     // ---------------------------------------------------------------- 非流式
 
     @Override

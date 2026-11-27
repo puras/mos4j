@@ -85,6 +85,23 @@ public final class GeminiChatModel implements ChatModel {
                 Capability.STRUCTURED_OUTPUT, Capability.MULTIMODAL);
     }
 
+    /** 提供方 id（Describe 快照报它：协议名，不是类名）。 */
+    @Override
+    public String provider() {
+        return PROVIDER;
+    }
+
+    /**
+     * 是否要求结束原因（{@code finishReason}）。
+     *
+     * <p>逃生阀本身要看得见：宿主以为自己开了还是关了，得能问出来。
+     *
+     * @return {@code true} = 缺省要求结束原因（缺 {@code finishReason} 即按截断处理）
+     */
+    public boolean requireFinish() {
+        return requireFinish;
+    }
+
     // ---------------------------------------------------------------- 非流式
 
     @Override

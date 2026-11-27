@@ -681,7 +681,9 @@ public final class Agent implements AutoCloseable {
 
     private String modelProvider() {
         ChatModel model = config.model();
-        return model == null ? null : model.getClass().getSimpleName();
+        // 报提供方 id（openai / anthropic / gemini），不报实现类名：
+        // 套了装饰器之后类名会变，提供方不会——快照要回答「跟谁说话」。
+        return model == null ? null : model.provider();
     }
 
     private String modelName() {

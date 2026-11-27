@@ -76,4 +76,10 @@ public final class SwitchableChatModel implements ChatModel {
     public Set<Capability> capabilities() {
         return current().capabilities();
     }
+
+    /** 提供方 id 透传：当前模型的提供方（Describe 快照据此报告协议）。 */
+    @Override
+    public String provider() {
+        return current().provider();
+    }
 }

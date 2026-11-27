@@ -60,4 +60,10 @@ public abstract class ChatModelDecorator implements ChatModel {
     public Set<Capability> capabilities() {
         return delegate.capabilities();
     }
+
+    /** 提供方 id 透传：装饰器换了类名，提供方不变（Describe 快照据此报告协议）。 */
+    @Override
+    public String provider() {
+        return delegate.provider();
+    }
 }

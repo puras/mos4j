@@ -144,6 +144,12 @@ public final class RetryingChatModel implements ChatModel {
         return delegate.supports(capability);
     }
 
+    /** 提供方 id 透传：重试换了类名，提供方不变（Describe 快照据此报告协议）。 */
+    @Override
+    public String provider() {
+        return delegate.provider();
+    }
+
     // ------------------------------------------------------------------ 内部
 
     /** 可重试判定：瞬时错误 + 未取消。取消与宿主中断永远不重试。 */

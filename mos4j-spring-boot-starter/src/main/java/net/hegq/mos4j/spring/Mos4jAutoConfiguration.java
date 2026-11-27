@@ -30,7 +30,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -266,7 +265,7 @@ public class Mos4jAutoConfiguration {
         }
         throw new IllegalStateException(
                 "mos4j: 未配置 API 密钥。请设置属性 mos4j.api-key，或环境变量 " + envName
-                        + "（当前协议 " + properties.getProtocol().name().toLowerCase(Locale.ROOT) + "）。");
+                        + "（当前协议 " + properties.getProtocol().toProtocol().id() + "）。");
     }
 
     /**
@@ -277,12 +276,16 @@ public class Mos4jAutoConfiguration {
      */
     private static Map<String, String> environmentSnapshot(Environment environment) {
         Map<String, String> snapshot = new LinkedHashMap<>();
-        for (String name : List.of("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
-                "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
-                "GEMINI_API_KEY", "GEMINI_BASE_URL", "GEMINI_MODEL")) {
-            String value = environment.getProperty(name);
-            if (value != null && !value.isBlank()) {
-                snapshot.put(name, value);
+        // 变量名来自模型域那一份协议真源（协议清单只有一处），
+        // 这里只决定「取哪些」——不把整个 Environment 塞进门面。
+        for (Mos4j.Protocol protocol : Mos4j.Protocol.values()) {
+            net.hegq.mos4j.model.assembly.Protocol dialect = protocol.toProtocol();
+            for (String name : List.of(dialect.apiKeyEnv(), dialect.baseUrlEnv(),
+                    dialect.modelEnv())) {
+                String value = environment.getProperty(name);
+                if (value != null && !value.isBlank()) {
+                    snapshot.put(name, value);
+                }
             }
         }
         return snapshot;
@@ -349,9 +352,10 @@ public class Mos4jAutoConfiguration {
 
     /** 协议 → API 密钥环境变量名（缺省兜底用；显式属性优先）。 */
     public static Map<Mos4j.Protocol, String> apiKeyEnvNames() {
-        return Map.of(
-                Mos4j.Protocol.OPENAI, "OPENAI_API_KEY",
-                Mos4j.Protocol.ANTHROPIC, "ANTHROPIC_API_KEY",
-                Mos4j.Protocol.GEMINI, "GEMINI_API_KEY");
+        Map<Mos4j.Protocol, String> names = new LinkedHashMap<>();
+        for (Mos4j.Protocol protocol : Mos4j.Protocol.values()) {
+            names.put(protocol, protocol.toProtocol().apiKeyEnv());
+        }
+        return Map.copyOf(names);
     }
 }

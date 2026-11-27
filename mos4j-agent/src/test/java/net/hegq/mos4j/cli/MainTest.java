@@ -165,6 +165,21 @@ class MainTest {
     }
 
     @Test
+    void unknownProtocol_isRejectedWithTheSupportedList() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> Main.run(new String[]{
+                        "--protocol", "llama.cpp",
+                        "--log-dir", Path.of("target", "test-tmp",
+                                "cli-bad-protocol-" + System.nanoTime()).toString(),
+                        "--no-file-tools",
+                        "你好",
+                }));
+        assertTrue(error.getMessage().contains("未知协议"), error.getMessage());
+        assertTrue(error.getMessage().contains("openai"), error.getMessage());
+        assertTrue(error.getMessage().contains("gemini"), error.getMessage());
+    }
+
+    @Test
     void missingApiKey_isCleanError() {
         // 装配失败要给出环境变量名（不是空指针栈）；main() 会捕获后以退出码 2 结束
         IllegalStateException error = assertThrows(IllegalStateException.class,

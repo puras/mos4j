@@ -17,14 +17,10 @@ import net.hegq.mos4j.hook.ApprovalChannel;
 import net.hegq.mos4j.hook.GuardBus;
 import net.hegq.mos4j.hook.HookBus;
 import net.hegq.mos4j.hook.PostHook;
+import net.hegq.mos4j.model.assembly.ChatModels;
+import net.hegq.mos4j.model.assembly.ProviderConfig;
 import net.hegq.mos4j.model.catalog.ModelOption;
 import net.hegq.mos4j.model.chat.ChatModel;
-import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicChatModel;
-import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicConfig;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiConfig;
-import net.hegq.mos4j.model.protocol.openai.chat.OpenAiChatModel;
-import net.hegq.mos4j.model.protocol.openai.chat.OpenAiConfig;
 import net.hegq.mos4j.sandbox.LocalRunner;
 import net.hegq.mos4j.sandbox.PathScope;
 import net.hegq.mos4j.sandbox.PathScopeProbe;
@@ -73,14 +69,52 @@ import java.util.function.Function;
  */
 public final class Mos4j {
 
-    /** 支持的协议（缺省装配用）。 */
+    /**
+     * 支持的协议（缺省装配用）。
+     *
+     * <p><b>它只是模型域协议枚举的适配层</b>：协议清单、提供方 id、环境变量名与缺省模型名
+     * 都在 {@link net.hegq.mos4j.model.assembly.Protocol} 那一份真源里；
+     * 本枚举的每个常量都绑着对应的那一个（不是副本，改一处就够）。
+     */
     public enum Protocol {
         /** OpenAI Chat Completions（缺省）。 */
-        OPENAI,
+        OPENAI(net.hegq.mos4j.model.assembly.Protocol.OPENAI),
         /** Anthropic Messages。 */
-        ANTHROPIC,
+        ANTHROPIC(net.hegq.mos4j.model.assembly.Protocol.ANTHROPIC),
         /** Gemini GenerateContent。 */
-        GEMINI
+        GEMINI(net.hegq.mos4j.model.assembly.Protocol.GEMINI);
+
+        private final net.hegq.mos4j.model.assembly.Protocol protocol;
+
+        Protocol(net.hegq.mos4j.model.assembly.Protocol protocol) {
+            this.protocol = protocol;
+        }
+
+        /** 模型域的协议枚举（唯一真源）。 */
+        public net.hegq.mos4j.model.assembly.Protocol toProtocol() {
+            return protocol;
+        }
+
+        /**
+         * 按提供方 id 找协议（大小写不敏感；未知 → fail-closed）。
+         *
+         * @param id 提供方 id（如 {@code openai}）
+         * @return 协议
+         * @throws IllegalArgumentException 未知协议
+         */
+        public static Protocol fromId(String id) {
+            return fromProtocol(net.hegq.mos4j.model.assembly.Protocol.fromId(id));
+        }
+
+        /** 模型域协议 → 本枚举（按名字一一对应；守护用例盯着这条对应关系）。 */
+        public static Protocol fromProtocol(net.hegq.mos4j.model.assembly.Protocol protocol) {
+            return valueOf(protocol.name());
+        }
+
+        /** 全部提供方 id（报错时照抄，避免各处自己拼清单）。 */
+        public static List<String> ids() {
+            return net.hegq.mos4j.model.assembly.Protocol.ids();
+        }
     }
 
     private final Agent agent;
@@ -117,6 +151,9 @@ public final class Mos4j {
      * 不必各写一遍「协议 → 环境变量 → 默认地址」——
      * 两份真相迟早会在某个协议上漂移。
      *
+     * <p><b>这一层是宿主策略</b>：读环境变量兜底、校验密钥是不是给了；
+     * 协议清单与「协议 → 裸模型」的装配在模型域（{@link ChatModels}），这里只做转换与兜底。
+     *
      * @param protocol 协议
      * @param apiKey 密钥（可空 = 从环境变量取）
      * @param baseUrl 基地址（可空 = 协议官方地址）
@@ -143,38 +180,24 @@ public final class Mos4j {
     public static ChatModel defaultModel(Protocol protocol, String apiKey, String baseUrl,
                                          String model, Map<String, String> env, Boolean requireFinish) {
         Map<String, String> environment = env == null ? Map.of() : env;
-        Protocol effective = protocol == null ? Protocol.OPENAI : protocol;
-        if (requireFinish != null && effective != Protocol.GEMINI) {
+        // 模型域的协议枚举才是真源；本枚举只是它的适配层。
+        net.hegq.mos4j.model.assembly.Protocol effective = protocol == null
+                ? net.hegq.mos4j.model.assembly.Protocol.OPENAI
+                : protocol.toProtocol();
+        if (requireFinish != null && effective != net.hegq.mos4j.model.assembly.Protocol.GEMINI) {
             // 静默忽略比报错难查得多：宿主以为自己开了逃生阀，实际请求里没这个参数。
             throw new IllegalStateException(
                     "mos4j: requireFinish 只对 Gemini 生效（当前协议 " + effective.name() + "）。"
                             + "显式设置一个不生效的开关，比不设置更难查。");
         }
-        return switch (effective) {
-            case OPENAI -> {
-                String key = firstNonNull(apiKey, environment.get("OPENAI_API_KEY"));
-                requireKey("OPENAI_API_KEY", key);
-                String base = firstNonNull(baseUrl, environment.get("OPENAI_BASE_URL"));
-                String name = firstNonNull(model, environment.get("OPENAI_MODEL"), "gpt-4o-mini");
-                yield new OpenAiChatModel(OpenAiConfig.of(key, base, name));
-            }
-            case ANTHROPIC -> {
-                String key = firstNonNull(apiKey, environment.get("ANTHROPIC_API_KEY"));
-                requireKey("ANTHROPIC_API_KEY", key);
-                String base = firstNonNull(baseUrl, environment.get("ANTHROPIC_BASE_URL"));
-                String name = firstNonNull(model, environment.get("ANTHROPIC_MODEL"), "claude-sonnet-4-5");
-                yield new AnthropicChatModel(AnthropicConfig.of(key, base, name));
-            }
-            case GEMINI -> {
-                String key = firstNonNull(apiKey, environment.get("GEMINI_API_KEY"));
-                requireKey("GEMINI_API_KEY", key);
-                String base = firstNonNull(baseUrl, environment.get("GEMINI_BASE_URL"));
-                String name = firstNonNull(model, environment.get("GEMINI_MODEL"), "gemini-2.0-flash");
-                // 缺省要求 finishReason；显式 false = 逃生阀（对齐 Go 的 Config["require_finish"]="false"）
-                yield new GeminiChatModel(GeminiConfig.of(key, base, name),
-                        requireFinish == null || requireFinish);
-            }
-        };
+        String key = firstNonNull(apiKey, environment.get(effective.apiKeyEnv()));
+        requireKey(effective.apiKeyEnv(), key);
+        String base = firstNonNull(baseUrl, environment.get(effective.baseUrlEnv()));
+        String name = firstNonNull(model, environment.get(effective.modelEnv()));
+        ProviderConfig config = new ProviderConfig(key, base, name);
+        return effective == net.hegq.mos4j.model.assembly.Protocol.GEMINI && requireFinish != null
+                ? ChatModels.ofGemini(config, requireFinish)
+                : ChatModels.of(effective, config);
     }
 
     /** 开始装配。 */

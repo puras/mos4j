@@ -96,12 +96,7 @@ public final class Main {
         String input = String.join(" ", positional);
 
         Mos4j.Builder builder = Mos4j.builder()
-                .protocol(switch (protocol) {
-                    case "openai" -> Mos4j.Protocol.OPENAI;
-                    case "anthropic" -> Mos4j.Protocol.ANTHROPIC;
-                    case "gemini" -> Mos4j.Protocol.GEMINI;
-                    default -> throw new IllegalArgumentException("未知协议: " + protocol);
-                })
+                .protocol(parseProtocol(protocol))
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .model(model)
@@ -134,6 +129,21 @@ public final class Main {
             throw new IllegalArgumentException(flag + " 需要一个值");
         }
         return args[index];
+    }
+
+    /**
+     * 协议名 → 协议（未知就当场拒绝）。
+     *
+     * <p><b>不静默挑一个默认协议</b>：挑错了就是拿密钥打错的服务端。
+     * 协议清单在模型域那一份真源里（{@code Mos4j.Protocol} 只是它的适配层）。
+     */
+    private static Mos4j.Protocol parseProtocol(String id) {
+        try {
+            return Mos4j.Protocol.fromId(id);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("未知协议: " + id
+                    + "（支持: " + String.join(" / ", Mos4j.Protocol.ids()) + "）");
+        }
     }
 
     private static void usage(java.io.PrintStream out) {

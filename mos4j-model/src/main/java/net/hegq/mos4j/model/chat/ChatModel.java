@@ -39,6 +39,20 @@ public interface ChatModel {
     /** 模型支持的能力位。 */
     Set<Capability> capabilities();
 
+    /**
+     * 提供方 id（缺省 = 实现类名）。
+     *
+     * <p><b>为什么报它而不是报类名</b>：Describe 快照要回答「跟谁说话」，
+     * 不是「哪个类」——套了装饰器（重试 / 超时 / 观测）之后类名会变，提供方不会。
+     * 标准方言模型报协议 id（{@code openai} / {@code anthropic} / {@code gemini}），
+     * 与注册表名字、配置文件里的 {@code provider} 值同源。
+     *
+     * <p>宿主自带的模型没有协议概念，缺省报自己的类名（如实说明，不假装是哪家）。
+     */
+    default String provider() {
+        return getClass().getSimpleName();
+    }
+
     /** 是否支持指定能力。 */
     default boolean supports(Capability capability) {
         return Capability.has(capabilities(), capability);

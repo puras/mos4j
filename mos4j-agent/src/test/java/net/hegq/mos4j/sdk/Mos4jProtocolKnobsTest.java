@@ -152,8 +152,9 @@ class Mos4jProtocolKnobsTest {
                 .env(Map.of())
                 .build();
 
-        assertTrue(mos4j.agent().describe().modelProvider().contains("Gemini"),
-                "应该装的是 Gemini 模型: " + mos4j.agent().describe().modelProvider());
+        assertEquals("gemini", mos4j.agent().describe().modelProvider(),
+                "应该装的是 Gemini 模型（Describe 报提供方 id，不报类名）: "
+                        + mos4j.agent().describe().modelProvider());
     }
 
     @Test
