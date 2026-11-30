@@ -33,9 +33,6 @@ public final class DashScopeVideoModel implements VideoModel {
     /** 业务路径（万相文生视频）。 */
     private static final String PATH = "/services/aigc/video-generation/video-synthesis";
 
-    /** 缺省模型名（宿主没指定时用这个）。 */
-    public static final String DEFAULT_MODEL = "wan2.6-t2v";
-
     private final DashScopeConnection connection;
     private final String model;
     private final DashScopeTaskClient client;

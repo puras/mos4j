@@ -23,11 +23,11 @@ class ModelConfigTest {
     private static final Map<String, String> NO_ENV = Map.of();
 
     @Test
-    @DisplayName("取值顺序：常量非空就压过环境变量与缺省")
-    void constantWinsOverEnvAndDefault() {
+    @DisplayName("取值顺序：常量非空就压过环境变量")
+    void constantWinsOverEnv() {
         ModelConfig.Provider provider = ModelConfig.resolve("openai",
                 "sk-constant", "http://constant/v1", "model-constant",
-                "model-default", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
+                "ENV_KEY", "ENV_BASE", "ENV_MODEL",
                 Map.of("ENV_KEY", "sk-env", "ENV_BASE", "http://env/v1",
                         "ENV_MODEL", "model-env")::get);
 
@@ -41,7 +41,7 @@ class ModelConfigTest {
     void envUsedWhenConstantBlank() {
         ModelConfig.Provider provider = ModelConfig.resolve("openai",
                 "", "  ", null,
-                "model-default", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
+                "ENV_KEY", "ENV_BASE", "ENV_MODEL",
                 Map.of("ENV_KEY", "sk-env", "ENV_BASE", "http://env/v1",
                         "ENV_MODEL", "model-env")::get);
 
@@ -51,13 +51,13 @@ class ModelConfigTest {
     }
 
     @Test
-    @DisplayName("常量与环境变量都没给 → 只剩缺省；密钥与基址留空是合法的（无鉴权端点）")
-    void fallsBackToDefault() {
+    @DisplayName("常量与环境变量都没给 → 密钥 / 基址留空合法，模型名留空交给装配期报错")
+    void missingValuesStayEmpty() {
         ModelConfig.Provider provider = ModelConfig.resolve("openai",
-                "", "", "", "model-default", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
+                "", "", "", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
                 NO_ENV::get);
 
-        assertEquals("model-default", provider.model());
+        assertTrue(provider.model().isEmpty(), "模型名没有第三档：不猜（装配期会报错并点名变量名）");
         assertTrue(provider.apiKey().isEmpty(), "没密钥不是错误");
         assertTrue(provider.baseUrl().isEmpty(), "基址留空 = 让协议用它的缺省地址");
     }
@@ -86,11 +86,11 @@ class ModelConfigTest {
     @DisplayName("空白环境变量同于没设：不把空白当配置值")
     void blankEnvIsTreatedAsUnset() {
         ModelConfig.Provider provider = ModelConfig.resolve("openai",
-                "", "", "", "model-default", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
+                "", "", "", "ENV_KEY", "ENV_BASE", "ENV_MODEL",
                 Map.of("ENV_KEY", "   ", "ENV_MODEL", "")::get);
 
         assertTrue(provider.apiKey().isEmpty());
-        assertEquals("model-default", provider.model());
+        assertTrue(provider.model().isEmpty(), "空白环境变量不是「给了模型名」");
     }
 
     @Test
@@ -130,6 +130,7 @@ class ModelConfigTest {
                                 || key.equals(ModelSurface.KEY_BASE_URL)
                                 || key.equals(ModelSurface.KEY_MODEL)),
                 "只认注册表约定的三个键: " + env.keySet());
-        assertTrue(env.containsKey(ModelSurface.KEY_MODEL), "模型名永远有值（缺省兜底）");
+        assertTrue(!env.containsKey(ModelSurface.KEY_MODEL) || !env.get(ModelSurface.KEY_MODEL).isBlank(),
+                "模型名要么没给（装配期报错），要么是个真名字：不塞空白值");
     }
 }

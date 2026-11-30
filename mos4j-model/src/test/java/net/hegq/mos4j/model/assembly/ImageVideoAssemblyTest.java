@@ -34,22 +34,23 @@ class ImageVideoAssemblyTest {
     }
 
     @Test
-    @DisplayName("装配：宿主给了模型名就用宿主给的，没给就用方言缺省名")
+    @DisplayName("装配：宿主给了模型名就用宿主给的；不给就 fail-closed")
     void assemblyUsesTheHostModelName() {
         ImageModel image = ImageModels.of("dashscope", new ProviderConfig("k", null, "my-image"));
         assertEquals("my-image", ((DashScopeImageModel) image).model());
 
-        VideoModel video = VideoModels.of("dashscope", new ProviderConfig("k", null, null));
-        assertEquals(DashScopeVideoModel.DEFAULT_MODEL, ((DashScopeVideoModel) video).model());
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> VideoModels.of("dashscope", new ProviderConfig("k", null, null)));
+        assertTrue(error.getMessage().contains("模型名"), error.getMessage());
     }
 
     @Test
     @DisplayName("装配：提供方 id 是方言 id（与注册表名字同源）")
     void providerIdMatchesTheDialect() {
         assertEquals("dashscope",
-                ImageModels.of("dashscope", new ProviderConfig("k", null, null)).provider());
+                ImageModels.of("dashscope", new ProviderConfig("k", null, "m")).provider());
         assertEquals("dashscope",
-                VideoModels.of("dashscope", new ProviderConfig("k", null, null)).provider());
+                VideoModels.of("dashscope", new ProviderConfig("k", null, "m")).provider());
     }
 
     @Test
@@ -73,7 +74,7 @@ class ImageVideoAssemblyTest {
     void registryCreatesModels() throws Exception {
         ImageModel image = ImageModels.standardRegistry().create("dashscope", Map.of("model", "m-x"));
         assertEquals("dashscope", image.provider());
-        VideoModel video = VideoModels.standardRegistry().create("dashscope", Map.of());
+        VideoModel video = VideoModels.standardRegistry().create("dashscope", Map.of("model", "m-y"));
         assertEquals("dashscope", video.provider());
     }
 }

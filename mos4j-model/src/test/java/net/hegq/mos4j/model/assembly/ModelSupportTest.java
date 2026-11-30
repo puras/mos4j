@@ -115,28 +115,16 @@ class ModelSupportTest {
     }
 
     @Test
-    @DisplayName("缺省模型名按 kind 分组（表驱动）")
-    void defaultModelNamesByKind() {
-        assertEquals("gpt-4o-mini", Protocol.OPENAI.defaultModel(ModelKind.CHAT));
-        assertEquals("text-embedding-3-small", Protocol.OPENAI.defaultModel(ModelKind.EMBEDDING));
-        assertEquals("tts-1", Protocol.OPENAI.defaultModel(ModelKind.SPEECH));
-        assertEquals("whisper-1", Protocol.OPENAI.defaultModel(ModelKind.ASR));
-        assertEquals("gpt-realtime", Protocol.OPENAI.defaultModel(ModelKind.REALTIME));
-        assertEquals("claude-sonnet-4-5", Protocol.ANTHROPIC.defaultModel(ModelKind.CHAT));
-        assertEquals("gemini-2.0-flash", Protocol.GEMINI.defaultModel(ModelKind.CHAT));
+    @DisplayName("kind 清单与 supports 同源（枚举里不再带模型名）")
+    void kindsComeFromTheEnumTable() {
+        assertEquals(Set.of(ModelKind.CHAT, ModelKind.EMBEDDING, ModelKind.SPEECH,
+                        ModelKind.ASR, ModelKind.REALTIME), Protocol.OPENAI.kinds());
+        assertEquals(Set.of(ModelKind.CHAT), Protocol.ANTHROPIC.kinds());
+        assertEquals(Set.of(ModelKind.CHAT), Protocol.GEMINI.kinds());
 
-        // 无参版 = CHAT（兼容旧调用方）
-        assertEquals(Protocol.OPENAI.defaultModel(ModelKind.CHAT), Protocol.OPENAI.defaultModel());
-    }
-
-    @Test
-    @DisplayName("缺省模型名对本方言不提供的 kind fail-closed（不拿别的 kind 的名字凑）")
-    void aMissingDefaultModelFailsClosed() {
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> Protocol.GEMINI.defaultModel(ModelKind.RERANK));
-
-        assertTrue(error.getMessage().contains("gemini"), "报错要说清是哪个方言");
-        assertTrue(error.getMessage().contains("支持"), "报错要列出本方言支持的 kind");
+        assertTrue(Protocol.OPENAI.supports(ModelKind.ASR));
+        assertTrue(!Protocol.GEMINI.supports(ModelKind.EMBEDDING),
+                "没做适配器的格子不能因为「枚举里有名字」而看起来支持");
     }
 
     @Test

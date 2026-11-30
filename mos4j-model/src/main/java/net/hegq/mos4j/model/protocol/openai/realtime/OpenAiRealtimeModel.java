@@ -35,9 +35,6 @@ public final class OpenAiRealtimeModel implements RealtimeModel {
     /** 缺省地址。 */
     public static final String DEFAULT_BASE_URL = "wss://api.openai.com/v1/realtime";
 
-    /** 缺省模型名。 */
-    public static final String DEFAULT_MODEL = "gpt-realtime";
-
     /** 缺省握手超时。 */
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(30);
 
@@ -50,7 +47,7 @@ public final class OpenAiRealtimeModel implements RealtimeModel {
     /**
      * @param apiKey  鉴权密钥（可空 = 无鉴权端点）
      * @param baseUrl 地址（可空 = {@link #DEFAULT_BASE_URL}）
-     * @param model   模型名（可空 = {@link #DEFAULT_MODEL}）
+     * @param model   模型名（必填）
      */
     public OpenAiRealtimeModel(String apiKey, String baseUrl, String model) {
         this(apiKey, baseUrl, model, DEFAULT_TIMEOUT, new JdkWebSocketTransport());
@@ -59,7 +56,7 @@ public final class OpenAiRealtimeModel implements RealtimeModel {
     /**
      * @param apiKey   鉴权密钥（可空）
      * @param baseUrl  地址（可空 = 缺省）
-     * @param model    模型名（可空 = 缺省）
+     * @param model    模型名（必填）
      * @param timeout  握手超时（可空 = 缺省）
      * @param transport 传输层（宿主可注入自己的 WebSocket 客户端）
      */
@@ -67,7 +64,11 @@ public final class OpenAiRealtimeModel implements RealtimeModel {
                                 RealtimeTransport transport) {
         this.apiKey = apiKey == null || apiKey.isBlank() ? null : apiKey;
         this.baseUrl = baseUrl == null || baseUrl.isBlank() ? DEFAULT_BASE_URL : baseUrl.trim();
-        this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model;
+        if (model == null || model.isBlank()) {
+            throw new IllegalArgumentException("openai: 实时模型要给出模型名"
+                    + "（各家账号上可用模型不同，框架不替你猜）");
+        }
+        this.model = model.trim();
         this.timeout = timeout == null ? DEFAULT_TIMEOUT : timeout;
         this.transport = transport == null ? new JdkWebSocketTransport() : transport;
     }

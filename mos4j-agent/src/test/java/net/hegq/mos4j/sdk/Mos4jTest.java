@@ -50,8 +50,12 @@ class Mos4jTest {
      * 测试不执行命令，所以注入「可用」即可（探测本身由 sandbox 模块的用例真跑）。
      */
     private static Mos4j.Builder builder() {
-        return Mos4j.builder().pathScopeProbe(
-                () -> net.hegq.mos4j.sandbox.PathScopeProbe.Result.available("测试注入"));
+        // 模型名是必填项（框架不猜各家账号上已开通的模型），测试给一个名字即可；
+        // 单个用例要验证其它协议 / 覆盖时自己再调 .model(...) / .protocol(...)。
+        return Mos4j.builder()
+                .model("gpt-test")
+                .pathScopeProbe(
+                        () -> net.hegq.mos4j.sandbox.PathScopeProbe.Result.available("测试注入"));
     }
 
     @Test
@@ -406,6 +410,7 @@ class Mos4jTest {
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> Mos4j.builder()
                         .apiKey("sk")
+                        .model("m")
                         .logDir(tempDir().resolve("s7"))
                         .env(env())
                         .pathScope(new net.hegq.mos4j.sandbox.SeatbeltScope(List.of(tempDir())))

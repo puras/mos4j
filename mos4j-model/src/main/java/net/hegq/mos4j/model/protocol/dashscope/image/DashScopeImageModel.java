@@ -32,9 +32,6 @@ public final class DashScopeImageModel implements ImageModel {
     /** 业务路径（万相文生图）。 */
     private static final String PATH = "/services/aigc/text2image/image-synthesis";
 
-    /** 缺省模型名（宿主没指定时用这个）。 */
-    public static final String DEFAULT_MODEL = "wan2.2-t2i-plus";
-
     private final DashScopeConnection connection;
     private final String model;
     private final DashScopeTaskClient client;

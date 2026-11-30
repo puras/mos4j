@@ -53,7 +53,7 @@ public final class McpExample {
      */
     public static void main(String[] args) throws Exception {
         ChatModel model = net.hegq.mos4j.sdk.Mos4j.defaultModel(
-                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, null);
+                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, System.getenv());
 
         ToolRegistry registry = new ToolRegistry();
         try (McpKit kit = McpKit.attach(registry, List.of(echoServer()))) {

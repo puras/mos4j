@@ -69,10 +69,8 @@ public final class SpeechModels {
         return registry;
     }
 
-    /** 模型名：宿主给了就用，没给（或只给空白）就用协议在该 kind 上的缺省名。 */
+    /** 模型名：必填（框架不替宿主猜各家账号上已开通的合成模型）。 */
     private static String modelName(ProviderConfig config, Protocol protocol) {
-        String name = config.model();
-        return name == null || name.isBlank()
-                ? protocol.defaultModel(ModelKind.SPEECH) : name;
+        return ModelNames.require(config, protocol.id(), ModelKind.SPEECH);
     }
 }

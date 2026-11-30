@@ -57,15 +57,21 @@ class ModelSurfaceTest {
     }
 
     @Test
-    @DisplayName("装配入口：已知协议装得出来，未知协议当场拒绝")
+    @DisplayName("装配入口：未知协议当场拒绝；已知协议缺模型名也 fail-closed")
     void assembleFailsClosedOnUnknownProtocol() throws Exception {
-        assertNotNull(ModelExample.assemble("openai", "问"),
-                "已知协议从注册表装得出来（构造不发请求）");
-
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> ModelExample.assemble("llama.cpp-自造协议", "问"));
         assertTrue(error.getMessage().contains("已注册"),
                 "报错要给出可选的协议名: " + error.getMessage());
+
+        // 模型名没有缺省兑底：环境变量里没给就装配期报错（不在运行时才 404）。
+        // 前提：用例环境里没设 OPENAI_MODEL——本仓用例都不碰真环境。
+        if (System.getenv(ModelConfig.ENV_OPENAI_MODEL) == null
+                && ModelConfig.OPENAI_MODEL.isBlank()) {
+            IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+                    () -> ModelExample.assemble("openai", "问"));
+            assertTrue(missing.getMessage().contains("模型名"), missing.getMessage());
+        }
     }
 
     @Test

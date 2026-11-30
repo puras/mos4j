@@ -81,7 +81,7 @@ java -cp "examples/model/target/classes:$(cat cp.txt)" \
 | `PROTOCOL` | 用哪个方言（`openai` / `anthropic` / `gemini`） |
 | `OPENAI_API_KEY` / `_BASE_URL` / `_MODEL` | OpenAI 方言的三个连接项 |
 | `ANTHROPIC_*` / `GEMINI_*` | 另两个方言的同名三项 |
-| `DEFAULT_*_MODEL` | 常量与环境变量都没给时的缺省模型名（**引用框架真源** `Protocol.defaultModel()`） |
+| `DEFAULT_*_MODEL` | ~~缺省模型名~~ **已取消**：模型名没有兑底，常量与环境变量都空就装配期报错（框架不猜各家账号上有哪些模型） |
 | `ENV_*` | 环境变量名（**引用框架真源** `Protocol.apiKeyEnv()` 等；示例不读 `.env`） |
 | `SYSTEM_PROMPT` | 系统提示词（system 消息就是消息列表第一条） |
 | `CMD_EXIT` / `CMD_QUIT` / `CMD_RESET` / `CMD_HISTORY` / `PROMPT` | 循环对话的命令词与提示符 |
@@ -122,7 +122,8 @@ export OPENAI_API_KEY=sk-...
   未注册的名字 fail-closed 并列出已注册的名字，不静默挑一个默认协议。
   所以「换协议」不是改代码里的 `switch`，而是改配置里的一个名字。
   它直接**委托框架的标准注册表**（`net.hegq.mos4j.model.assembly.ChatModels.standardRegistry()`）：
-  协议清单、环境变量名、缺省模型名只在模型域有一份，示例不再自己抄一份。
+  协议清单、环境变量名只在模型域有一份，示例不再自己抄一份；
+  模型名则**没有兑底**（框架不猜你家账号上开通了什么），缺了就装配期报错。
 - **目录**：`catalog(...)` —— 每项**kind 与句柄一起报**（`ModelOption.chat(...)`）。
   今天只有 `CHAT` 这一 kind 有装配面，embedding / rerank / 图像 / 视频随
   `protocol.<方言>.<kind>` 逐个落地；「kind + 泛型句柄」这层不用再动。

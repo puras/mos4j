@@ -39,11 +39,8 @@ public final class ModelConfig {
     /** 基地址（留空 = 读 {@link #ENV_OPENAI_BASE_URL}，再空 = 协议缺省）。 */
     public static final String OPENAI_BASE_URL = "";
 
-    /** 模型名（留空 = 读 {@link #ENV_OPENAI_MODEL}，再空 = {@link #DEFAULT_OPENAI_MODEL}）。 */
+    /** 模型名（留空 = 读 {@link #ENV_OPENAI_MODEL}；两边都留空就装配期报错）。 */
     public static final String OPENAI_MODEL = "";
-
-    /** OpenAI 方言的缺省模型名（常量与环境变量都没给时用它）。 */
-    public static final String DEFAULT_OPENAI_MODEL = Protocol.OPENAI.defaultModel();
 
     // --------------------------------------------------------- 连接常量（Anthropic 方言）
 
@@ -53,11 +50,8 @@ public final class ModelConfig {
     /** 基地址（留空 = 读 {@link #ENV_ANTHROPIC_BASE_URL}，再空 = 协议缺省）。 */
     public static final String ANTHROPIC_BASE_URL = "";
 
-    /** 模型名（留空 = 读 {@link #ENV_ANTHROPIC_MODEL}，再空 = {@link #DEFAULT_ANTHROPIC_MODEL}）。 */
+    /** 模型名（留空 = 读 {@link #ENV_ANTHROPIC_MODEL}；两边都留空就装配期报错）。 */
     public static final String ANTHROPIC_MODEL = "";
-
-    /** Anthropic 方言的缺省模型名。 */
-    public static final String DEFAULT_ANTHROPIC_MODEL = Protocol.ANTHROPIC.defaultModel();
 
     // ------------------------------------------------------------ 连接常量（Gemini 方言）
 
@@ -67,11 +61,8 @@ public final class ModelConfig {
     /** 基地址（留空 = 读 {@link #ENV_GEMINI_BASE_URL}，再空 = 协议缺省）。 */
     public static final String GEMINI_BASE_URL = "";
 
-    /** 模型名（留空 = 读 {@link #ENV_GEMINI_MODEL}，再空 = {@link #DEFAULT_GEMINI_MODEL}）。 */
+    /** 模型名（留空 = 读 {@link #ENV_GEMINI_MODEL}；两边都留空就装配期报错）。 */
     public static final String GEMINI_MODEL = "";
-
-    /** Gemini 方言的缺省模型名。 */
-    public static final String DEFAULT_GEMINI_MODEL = Protocol.GEMINI.defaultModel();
 
     // ---------------------------------------------------------------- 环境变量名（唯一真源）
 
@@ -161,14 +152,12 @@ public final class ModelConfig {
         Protocol dialect = resolveProtocol(protocol);
         return switch (dialect) {
             case OPENAI -> resolve(dialect.id(), OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL,
-                    DEFAULT_OPENAI_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
-                    dialect.modelEnv(), env);
+                    dialect.apiKeyEnv(), dialect.baseUrlEnv(), dialect.modelEnv(), env);
             case ANTHROPIC -> resolve(dialect.id(), ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL,
-                    ANTHROPIC_MODEL, DEFAULT_ANTHROPIC_MODEL, dialect.apiKeyEnv(),
-                    dialect.baseUrlEnv(), dialect.modelEnv(), env);
-            case GEMINI -> resolve(dialect.id(), GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODEL,
-                    DEFAULT_GEMINI_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
+                    ANTHROPIC_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
                     dialect.modelEnv(), env);
+            case GEMINI -> resolve(dialect.id(), GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODEL,
+                    dialect.apiKeyEnv(), dialect.baseUrlEnv(), dialect.modelEnv(), env);
         };
     }
 
@@ -234,18 +223,21 @@ public final class ModelConfig {
     // ------------------------------------------------------------------------- 内部
 
     /**
-     * 三档取值：常量 → 环境变量 → 缺省。
+     * 三档取值：常量 → 环境变量 → 空。
+     *
+     * <p><b>模型名没有第三档</b>：各家账号上可用模型不同，示例不替宿主猜——
+     * 常量与环境变量都空就留给装配期报错（错误里点名该设哪个变量）。
      *
      * <p>包级可见：用例直接测这段逻辑，而不是测「常量当前填了什么」——
      * 常量被宿主改了不该让用例变红。
      */
     static Provider resolve(String protocol, String apiKey, String baseUrl, String model,
-                            String defaultModel, String apiKeyEnv, String baseUrlEnv,
+                            String apiKeyEnv, String baseUrlEnv,
                             String modelEnv, Function<String, String> getenv) {
         return new Provider(protocol,
                 pick(apiKey, getenv.apply(apiKeyEnv), ""),
                 pick(baseUrl, getenv.apply(baseUrlEnv), ""),
-                pick(model, getenv.apply(modelEnv), defaultModel));
+                pick(model, getenv.apply(modelEnv), ""));
     }
 
     /** 三档取值：常量 → 环境变量 → 缺省。 */

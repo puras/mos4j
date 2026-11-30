@@ -47,6 +47,9 @@ class Mos4jAutoConfigurationTest {
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(Mos4jAutoConfiguration.class))
+                // 模型名是必填项（框架不猜各家账号上有哪些模型）：缺省上下文都给一个名字，
+                // 要验证「缺模型名就报错」的用例自己把它盖成空。
+                .withPropertyValues("mos4j.model=gpt-test")
                 // 测试不真的跑沙箱：注入一个「可用」的探针。
                 // 探测本身（真跑一次 sandbox-exec）由 mos4j-runtime 的用例守。
                 .withBean(PathScopeProbe.class,
@@ -104,9 +107,26 @@ class Mos4jAutoConfigurationTest {
         runner()
                 .withInitializer(context -> context.getEnvironment()
                         .getPropertySources().remove("systemEnvironment"))
-                .withPropertyValues("OPENAI_API_KEY=sk-from-env", "mos4j.model=gpt-test")
+                .withPropertyValues("OPENAI_API_KEY=sk-from-env")
                 .run(context -> {
                     assertNotNull(context.getBean(Mos4j.class), "环境变量兜底应能装配");
+                });
+    }
+
+    @Test
+    void missingModelNameFailsFast() {
+        // 模型名没有缺省兑底（各家账号上开通了哪些模型，框架无从知道）：
+        // 缺了就在装配期报错，而且要点名该设哪个属性 / 环境变量。
+        runner()
+                .withInitializer(context -> context.getEnvironment()
+                        .getPropertySources().remove("systemEnvironment"))
+                .withPropertyValues("mos4j.api-key=sk-test", "mos4j.model=")
+                .run(context -> {
+                    assertTrue(context.getStartupFailure() != null, "缺模型名必须启动失败");
+                    String message = String.valueOf(context.getStartupFailure().getMessage());
+                    assertTrue(message.contains("模型名"), "报错要说清缺什么: " + message);
+                    assertTrue(message.contains("OPENAI_MODEL"),
+                            "报错要点名该设哪个环境变量: " + message);
                 });
     }
 

@@ -93,21 +93,13 @@ class Mos4jAssemblyTest {
     }
 
     @Test
-    void defaultModelUsesTheProtocolDefaultModelName() throws IOException {
-        try (FakeModelServer server = new FakeModelServer()) {
-            server.respondJson("""
-                    {"choices":[{"index":0,"message":{"role":"assistant","content":"好"},
-                    "finish_reason":"stop"}]}
-                    """);
+    void defaultModelFailsClosedWithoutAModelName() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, null, Map.of()));
 
-            ChatModel model = Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", server.baseUrl(),
-                    null, Map.of());
-
-            model.chat(Request.ofUser("问"));
-
-            assertTrue(server.lastRequestBody().contains(Protocol.OPENAI.defaultModel()),
-                    "缺省模型名来自协议真源: " + server.lastRequestBody());
-        }
+        assertTrue(error.getMessage().contains("模型名"), error.getMessage());
+        assertTrue(error.getMessage().contains("OPENAI_MODEL"),
+                "报错要点名该设哪个环境变量: " + error.getMessage());
     }
 
     @Test
@@ -125,7 +117,7 @@ class Mos4jAssemblyTest {
     @Test
     void defaultModelKeepsTheGeminiEscapeHatch() {
         GeminiChatModel model = (GeminiChatModel) Mos4j.defaultModel(Mos4j.Protocol.GEMINI,
-                "k", null, null, Map.of(), false);
+                "k", null, "m", Map.of(), false);
 
         assertFalse(model.requireFinish(), "逃生阀要真的传到模型上（不是被静默忽略的旋钮）");
     }
@@ -133,7 +125,7 @@ class Mos4jAssemblyTest {
     @Test
     void requireFinishOnANonGeminiProtocolFailsFast() {
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, null, Map.of(), false));
+                () -> Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, "m", Map.of(), false));
 
         assertTrue(error.getMessage().contains("requireFinish"), error.getMessage());
         assertTrue(error.getMessage().contains("Gemini"), error.getMessage());
@@ -146,6 +138,7 @@ class Mos4jAssemblyTest {
         Mos4j mos4j = Mos4j.builder()
                 .protocol(Mos4j.Protocol.GEMINI)
                 .apiKey("k")
+                .model("m")
                 .fileTools(false)
                 .logDir(tempDir().resolve("sessions"))
                 .env(Map.of())
@@ -222,8 +215,8 @@ class Mos4jAssemblyTest {
     @Test
     void defaultModelProducesTheConcreteProtocolModel() {
         assertInstanceOf(OpenAiChatModel.class,
-                Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, null, Map.of()));
+                Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, "m", Map.of()));
         assertInstanceOf(GeminiChatModel.class,
-                Mos4j.defaultModel(Mos4j.Protocol.GEMINI, "k", null, null, Map.of()));
+                Mos4j.defaultModel(Mos4j.Protocol.GEMINI, "k", null, "m", Map.of()));
     }
 }

@@ -65,7 +65,7 @@ public final class AzureDocumentModel implements FileModel {
      */
     public AzureDocumentModel(AzureDocumentConnection connection, HttpTransport transport) {
         this.connection = connection == null
-                ? AzureDocumentConnection.of(null, null) : connection.normalized();
+                ? new AzureDocumentConnection(null, null, null, null) : connection.normalized();
         this.transport = transport == null
                 ? new HttpTransport(java.time.Duration.ofSeconds(120))
                 : transport;

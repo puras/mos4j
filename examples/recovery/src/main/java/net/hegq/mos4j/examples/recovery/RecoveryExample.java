@@ -60,7 +60,7 @@ public final class RecoveryExample {
     public static void main(String[] args) throws Exception {
         Path root = Path.of("data");
         ChatModel model = net.hegq.mos4j.sdk.Mos4j.defaultModel(
-                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, null);
+                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, System.getenv());
         Mos4j mos4j = assemble(root, model, root);
         crashHalfway(mos4j, root.resolve("workspace"));
         describe(mos4j);

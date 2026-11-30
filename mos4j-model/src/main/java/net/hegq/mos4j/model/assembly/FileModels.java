@@ -62,9 +62,8 @@ public final class FileModels {
         return registry;
     }
 
-    /** 模型 id：宿主给了就用宿主给的。 */
+    /** 模型 id：必填（如 {@code prebuilt-layout}；框架不替宿主猜解析模板）。 */
     private static String modelId(ProviderConfig config) {
-        String name = config.model();
-        return name == null || name.isBlank() ? AzureDocumentConnection.DEFAULT_MODEL : name;
+        return ModelNames.require(config, ModelSupport.AZURE_DOC, ModelKind.FILE);
     }
 }

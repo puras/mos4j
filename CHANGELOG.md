@@ -2,6 +2,45 @@
 
 本项目的版本号真源是父 POM 的 `<version>`（`net.hegq:mos4j`）。
 
+## 未发布 —— 取消缺省模型名：模型名是装配的必填项（2026-11-30）
+
+> 动因：`Protocol` 曾带一张「kind → 缺省模型名」的表。这是画蛇添足——各家账号上开通了
+> 哪些模型，SDK 无从知道；写死一个名字等于赌它「还在、还开通、名字没改」，
+> 赌输的表现是「跑了半年突然 404」，错在运行期、离改动很远。
+
+### 变更
+
+- **`Protocol` 不再携带模型名**：删掉 `defaultModel()` / `defaultModel(ModelKind)` 与内部那张表；
+  `kinds()` 改为显式入参（矩阵仍从它派生，`ModelSupport` 一字未改）。
+- **新增 `assembly.ModelNames.require(config, dialectId, kind)`**：八个装配入口共用一句话——
+  缺模型名就在装配期 fail-closed，并点名该给什么：
+  `llm: 装配 openai 的 CHAT 模型要给出模型名（ProviderConfig.model，或环境变量 OPENAI_MODEL）`。
+- **适配器层同样不留缺省**：`OpenAiRealtimeModel` / `DashScopeImageModel` / `DashScopeVideoModel` /
+  `AzureDocumentConnection` 的 `DEFAULT_MODEL` 常量全部删掉，构造时缺模型名直接报错。
+- **保留的缺省**（不是「账号能力」）：`DEFAULT_BASE_URL` / `DEFAULT_API_VERSION` / `DEFAULT_TIMEOUT`。
+- **门面**：`Mos4j.defaultModel(...)` 的取值顺序变为 参数 → 环境变量 → **报错**；只改 javadoc，
+  行为由底层 fail-closed 生效。
+- **examples**：`model` 的 `DEFAULT_*_MODEL` 常量删除（`ModelConfig.resolve` 只剩两档）；
+  `agents` / `mcp` / `recovery` 三处 `defaultModel(..., null)` 改为传 `System.getenv()`
+  （这些示例此前传空表，密钥与模型名永远取不到）。
+
+### 测试
+
+- `AssemblyTruthTest`：`missingModelNameFailsClosed` / `blankModelNameFailsClosed` /
+  `givenModelNameReachesTheWire` / `standardRegistryFailsClosedWhenModelNameIsMissing` 换掉原来的
+  「缺省模型名落到线上」三条；`ModelSupportTest.defaultModelNamesByKind` 换成
+  `kindsComeFromTheEnumTable`。
+- 每族一条 fail-closed：`SpeechAssemblyTest` / `ImageVideoAssemblyTest` /
+  `Mos4jAssemblyTest`（门面）。
+- 示例：`ModelConfigTest` 的取值顺序用例改成两档 + 「模型名留空交给装配期报错」。
+
+### 基线
+
+- 四套 reactor 全绿（2026-11-30 实跑）：默认 **1168 / 0 / 0 / 7**、`-Pstarter` **1193**、
+  `-Pexamples` **1247**、`-Pexamples,mcp` **1250**；本批是纯删除 + 断言改写，
+  用例数净减 1（`ModelSupportTest` 两条旧用例合成一条 kind 表断言；starter 新增一条
+  「缺模型名 fail-fast」）。
+
 ## [0.1.0] — 未发布
 
 首个发布版。内容按交付批次排列（每批都有守护测试，文末列机械门基线）。

@@ -42,8 +42,7 @@ public final class RealtimeModels {
      */
     public static OpenAiRealtimeModel ofOpenAI(ProviderConfig config) {
         ProviderConfig effective = config == null ? new ProviderConfig(null, null, null) : config;
-        String model = effective.model() == null || effective.model().isBlank()
-                ? OpenAiRealtimeModel.DEFAULT_MODEL : effective.model();
+        String model = ModelNames.require(effective, Protocol.OPENAI.id(), ModelKind.REALTIME);
         return new OpenAiRealtimeModel(effective.apiKey(), effective.baseUrl(), model);
     }
 

@@ -706,7 +706,8 @@ public final class Mos4j {
         public Builder onChunk(Consumer<StreamChunk> c);
         public Mos4j build() throws IOException;
 
-    // 缺省模型装配口径公开：starter 与门面共用一份「协议 → 环境变量 → 默认地址」真相
+    // 缺省模型装配口径公开：starter 与门面共用一份「协议 → 环境变量 → 默认地址」真相；
+    // model 可空 = 读环境变量，再空就报错（模型名没有缺省兑底）
     public static ChatModel defaultModel(Protocol protocol, String apiKey, String baseUrl,
                                          String model, Map<String, String> env);
 }
@@ -1385,7 +1386,7 @@ public interface StreamTermination<T> {
 
 ### 3.22 模型装配单一真源：`net.hegq.mos4j.model.assembly`（2026-11-26 已落地）
 
-> **动因**：协议名、提供方 id、环境变量名、缺省模型名原来各有各的抄本——
+> **动因**：协议名、提供方 id、环境变量名原来各有各的抄本——
 > 门面 `Mos4j.Protocol` 一份、CLI 的 `switch` 一份、starter 的变量名表一份、
 > 示例的 `ModelConfig` 又一份。每一份都「看着对」，但它们迟早会在某个协议上漂移，
 > 而漂移的表现是「拿密钥打错的服务端」或「静默跑到别家模型上」。
@@ -1395,15 +1396,17 @@ public interface StreamTermination<T> {
 ```java
 package net.hegq.mos4j.model.assembly;
 
-// 协议枚举：名称 / 提供方 id / 环境变量名 / 缺省模型名的唯一真源
+// 协议枚举：名称 / 提供方 id / 环境变量名 / 支持 kind 的唯一真源
 public enum Protocol {
-    OPENAI("openai", "gpt-4o-mini"), ANTHROPIC("anthropic", "claude-sonnet-4-5"),
-    GEMINI("gemini", "gemini-2.0-flash");
+    OPENAI("openai", Set.of(CHAT, EMBEDDING, SPEECH, ASR, REALTIME)),
+    ANTHROPIC("anthropic", Set.of(CHAT)),
+    GEMINI("gemini", Set.of(CHAT));
     public String id();                 // 注册表名字 / 配置里的 provider 值
-    public String defaultModel();       // 宿主没给模型名时用
+    public Set<ModelKind> kinds();      // 支持的 kind（矩阵从它派生）
+    public boolean supports(ModelKind kind);
     public String apiKeyEnv();          // name() + "_API_KEY"
     public String baseUrlEnv();         // name() + "_BASE_URL"
-    public String modelEnv();           // name() + "_MODEL"
+    public String modelEnv();           // name() + "_MODEL"（只有名字，没有缺省值）
     public static Protocol fromId(String id);   // 大小写不敏感；未知 → 异常（列出支持的名字）
     public static List<String> ids();
 }
@@ -1434,15 +1437,18 @@ public final class ChatModels {
 
 #### 3.22.2 分层口径（谁做什么，不许越界）
 
-| 层 | 读环境变量 | 要求密钥 | 装装饰器 | 缺省模型名 |
+| 层 | 读环境变量 | 要求密钥 | 装装饰器 | 模型名 |
 |---|---|---|---|---|
-| `ChatModels` / `ModelRegistry`（模型域） | **不读** | **不要求** | **不装** | 用 `Protocol.defaultModel()` |
-| `Mos4j.defaultModel(...)`（门面 = 宿主策略） | 读（`Protocol.*Env()`） | 要求，缺了就报变量名 | 不装 | 同左 |
+| `ChatModels` / `ModelRegistry`（模型域） | **不读** | **不要求** | **不装** | **必填**，缺了装配期报错（`ModelNames.require`） |
+| `Mos4j.defaultModel(...)`（门面 = 宿主策略） | 读（`Protocol.*Env()`） | 要求，缺了就报变量名 | 不装 | 参数 → 环境变量；再空就报错 |
 | Spring Starter | 读（同一份变量名） | 要求，缺了就报变量名 | 不装 | 同左 |
 | 调用方（宿主） | 自己定 | 自己定 | 显式叠加（`decorate`） | 自己定 |
 
-- **装配与宿主策略分离**：模型域只回答「协议缺省是什么」，不替你决定「密钥必需与否」——
+- **装配与宿主策略分离**：模型域只回答「这格能不能装」，不替你决定「密钥必需与否」——
   所以同一个工厂既能被宿主装配（读环境变量兜底），也能被测试直接构造（不碰环境）。
+- **模型名没有缺省兑底**：各家账号上开通了哪些模型，SDK 无从知道；写死一个名字等于赌
+  「它还在、还开通、名字没改」，赌输的表现是跑了半年突然 404——错在运行期、离改动很远。
+  所以缺口径是「宿主给（参数或环境变量），缺失就在装配期 fail-closed」并点名该设哪个变量。
 - **产出的是裸模型**：重试 / 超时 / 降级 / 观测必须由调用方显式叠加；
   工厂替宿主打开横切能力，就会出现「一次输入多次调用」而审计里看不出来。
 - **注册表只做映射**：`standardRegistry()` 就是 `name → factory`，未知名字 fail-closed 并列出已注册的名字。
@@ -1459,7 +1465,7 @@ public final class ChatModels {
 | `Mos4j.defaultModel(...)` | 环境变量兜底 + 密钥校验后委托 `ChatModels.of(...)` / `ofGemini(...)`；`requireFinish` 只对 Gemini 生效（用错 → fail-fast，文案不变） |
 | CLI `--protocol` | `Mos4j.Protocol.fromId(...)`；未知协议当场拒绝并列出支持的协议名 |
 | Spring Starter | `apiKeyEnvNames()` / `environmentSnapshot()` 遍历 `Mos4j.Protocol.values()` 取变量名（不再写死三行） |
-| `examples/model` | `ModelSurface.registry()` 委托 `ChatModels.standardRegistry()`；`ModelConfig` 的 `ENV_*` / `DEFAULT_*_MODEL` / `PROTOCOLS` 引用 `assembly.Protocol` |
+| `examples/model` | `ModelSurface.registry()` 委托 `ChatModels.standardRegistry()`；`ModelConfig` 的 `ENV_*` / `PROTOCOLS` 引用 `assembly.Protocol`（模型名不再有缺省常量） |
 
 #### 3.22.4 `ChatModel.provider()`：Describe 报提供方，不报类名
 
@@ -1477,7 +1483,7 @@ public interface ChatModel {
 
 #### 3.22.5 验证
 
-- 「mos4j-model」新增 `AssemblyTruthTest` **24 条**（协议清单 / 环境变量名 / 缺省模型名 / `fromId` 大小写与 fail-closed /
+- 「mos4j-model」新增 `AssemblyTruthTest` **24 条**（协议清单 / 环境变量名 / `fromId` 大小写与 fail-closed /
   配置键往返与空值 / 密钥打码 / 三协议裸模型与 `provider()` / 三个专用入口与泛型入口装配一致 /
   缺省模型名落到请求体（本地假端点）/ Gemini 逃生阀读回 /
   标准注册表名字顺序与未知名字 fail-closed），model **148 → 172**；
@@ -1609,7 +1615,7 @@ public final class ModelSupport {
 - **rerank 不塞进 `protocol.openai`**：OpenAI 没有官方 rerank 口径，事实兼容面是
   Cohere 风格 `/rerank`（Jina / vLLM / 百炼 / SiliconFlow 均兼容）。
 - **矩阵是唯一真源**：`Protocol.kinds()` 与 `ModelSupport` 派生自同一张表；
-  改矩阵要连带 `Protocol` 的缺省模型名表、本节、以及各族装配入口的 `of(...)`。
+  改矩阵要连带 `Protocol` 的 kind 表、本节、以及各族装配入口的 `of(...)`。
 - **未支持的组合装配期就炸**（不是运行时 404）：错误里带整张矩阵。
 
 #### 3.23.6 装配面（按族分文件，不做全 kind 巨型 switch）
@@ -1876,7 +1882,8 @@ public final class DashScopeVideoModel implements VideoModel { }
 - **独立连接面**（不复用 OpenAI 兼容模式）：端点与鉴权都不同
   （`https://dashscope.aliyuncs.com/api/v1`，`/services/aigc/text2image/image-synthesis`、
   `/services/aigc/video-generation/video-synthesis`、`/tasks/{task_id}`）。
-- **缺省模型名**：图像 `wan2.2-t2i-plus`、视频 `wan2.6-t2v`。
+- **模型名必填**：图像 / 视频的模型名由宿主给（`ProviderConfig.model`），
+  缺了装配期报错——自家账号上开通了哪些模型，框架无从知道。
 - **状态映射**：`PENDING / RUNNING / SUCCEEDED / FAILED / CANCELED / UNKNOWN`；
   失败原因取服务端给的字段，**没有就说「服务端未给原因」**（不编）。
 - **HTTP 状态码穿透**成 `StatusError`（带状态码，供 `RetryPolicies` 分类）。
@@ -1960,6 +1967,50 @@ public final class OpenAiRealtimeModel implements RealtimeModel { }
 - 守护点：**手写 WebSocket 假服务端**（真实握手、掩码、分片——JDK 只有客户端），
   不用第三方库；`session.update` 的报文断言；文本 / 音频双向；未知事件透传；
   关闭与错误路径；超时返回 `null`。
+
+### 3.27 取消缺省模型名：模型名是装配的必填项（2026-11-30）
+
+> **动因**：`Protocol` 曾带一张「kind → 缺省模型名」的表（`gpt-4o-mini` / `tts-1` /
+> `whisper-1` / `text-embedding-3-small` / `gpt-realtime` …）。这是**画蛇添足**：
+> 各家账号上开通了哪些模型，SDK 无从知道——写死一个名字等于赌它「还在、还开通、名字没改」，
+> 赌输的表现是「跑了半年突然 404」，错在运行期、离改动很远。
+
+#### 3.27.1 口径
+
+**模型名必填**：宿主给（`ProviderConfig.model` 或环境变量 `<PROTOCOL>_MODEL`），
+缺失就在**装配期** fail-closed，错误里点名该给什么：
+
+```
+llm: 装配 openai 的 CHAT 模型要给出模型名（ProviderConfig.model，或环境变量 OPENAI_MODEL）
+     —— 各家账号上可用模型不同，框架不替你猜
+```
+
+- 收在一处：`assembly.ModelNames.require(config, dialectId, kind)`（八个装配入口共用）。
+- `Protocol` **只留变量名**（`modelEnv()`），不再携带任何模型名；`kinds()` 改为显式入参，
+  矩阵仍由它派生（`ModelSupport` 不变）。
+- 适配器层同样不留：`OpenAiRealtimeModel` / `DashScopeImageModel` / `DashScopeVideoModel` /
+  `AzureDocumentConnection` 的 `DEFAULT_MODEL` 常量全部删除，构造时缺模型名直接报错。
+- **保留的缺省**：`DEFAULT_BASE_URL` / `DEFAULT_API_VERSION` / `DEFAULT_TIMEOUT` ——
+  这些是**协议事实**（端点、契约版本、超时），不是「宿主账号上的能力」。
+
+#### 3.27.2 受影响的调用方
+
+| 位置 | 以前 | 现在 |
+|---|---|---|
+| `ChatModels` / `EmbeddingModels` / `SpeechModels` / `TranscribeModels` | 缺模型名时用协议缺省 | 缺就报错 |
+| `ImageModels` / `VideoModels` / `FileModels` / `RealtimeModels` | 用适配器常量兑底 | 缺就报错 |
+| `Mos4j.defaultModel(...)` | 参数 → 环境变量 → 协议缺省 | 参数 → 环境变量 → **报错** |
+| `examples/*` 的 `defaultModel(..., null)` | 靠兑底能跑 | 改成传 `System.getenv()`（宿主自己读环境） |
+
+#### 3.27.3 守护
+
+- `AssemblyTruthTest.missingModelNameFailsClosed` / `blankModelNameFailsClosed`：
+  不给就是不给，命名与空白都不算（报错要点名环境变量）；
+- `SpeechAssemblyTest.assemblyWithoutModelNameFailsClosed` /
+  `ImageVideoAssemblyTest.assemblyUsesTheHostModelName` /
+  `Mos4jAssemblyTest.defaultModelFailsClosedWithoutAModelName`：每族各守一条；
+- `ModelSupportTest.kindsComeFromTheEnumTable`：枚举不再带模型名，但 kind 表与 `supports`
+  仍同源（矩阵不能因为「枚举里曾经有名字」而错位）。
 
 ---
 

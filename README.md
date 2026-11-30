@@ -36,7 +36,7 @@
 | `J1-STATUS.md` … `J6-STATUS.md` / `J7-STATUS.md` / `J8-STATUS.md` | 各里程碑 / 批次的实现与验证状态（权威口径） |
 
 整体方案见 `docs/mos4j-port-plan.md`，任务列表见 `docs/mos4j-tasks.md`，推进方案见 `docs/mos4j-execution.md`。
-发布相关见 [`docs/release.md`](docs/release.md)（发布清单与步骤；**发布目标：内部私服**（2026-11-07 裁决，Maven Central 暂缓）；**发布配置部分就绪**：`release` profile 已配源码 / javadoc 附件 + GPG 签名，`internal-publish` profile 已配私服地址（**由 `-D` 注入，不写死**），POM 已补 `<scm>` 与 `<licenses>`（MIT）；**仍缺**：私服地址与账号、GPG 密钥、人工签字、Seatbelt 真机验收）与 [`CHANGELOG.md`](CHANGELOG.md)（0.1.0 发布说明草稿）。对外版本号取自 `net.hegq.mos4j.core.Version`（与 Maven 坐标同步，CLI `--version`）。
+发布相关见 [`docs/release.md`](docs/release.md)（发布清单与步骤；**发布目标：内部私服**（2026-11-07 裁决，Maven Central 暂缓）；**发布配置部分就绪**：`release` profile 已配源码 / javadoc 附件 + GPG 签名，`internal-publish` profile 已配私服地址（公司 jyjt Nexus：`jyjt-releases` / `jyjt-snapshots`，作为默认值入 POM，可用 `-D` 覆盖），POM 已补 `<scm>` 与 `<licenses>`（MIT）；**仍缺**：私服账号（走 `~/.m2/settings.xml` 的 `<servers>`，不入库）、GPG 密钥、人工签字、Seatbelt 真机验收）与 [`CHANGELOG.md`](CHANGELOG.md)（0.1.0 发布说明草稿）。对外版本号取自 `net.hegq.mos4j.core.Version`（与 Maven 坐标同步，CLI `--version`）。
 
 ## 构建
 

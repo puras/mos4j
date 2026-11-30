@@ -1,5 +1,6 @@
 package net.hegq.mos4j.model.assembly;
 
+import net.hegq.mos4j.model.ModelKind;
 import net.hegq.mos4j.model.catalog.ModelRegistry;
 import net.hegq.mos4j.model.chat.ChatModel;
 import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicChatModel;
@@ -131,9 +132,8 @@ public final class ChatModels {
         return config == null ? new ProviderConfig(null, null, null) : config;
     }
 
-    /** 模型名：宿主给了就用，没给（或只给空白）就用协议的缺省模型名。 */
+    /** 模型名：必填（框架不替宿主猜各家账号上已开通的模型名）。 */
     private static String modelName(ProviderConfig config, Protocol protocol) {
-        String name = config.model();
-        return name == null || name.isBlank() ? protocol.defaultModel() : name;
+        return ModelNames.require(config, protocol.id(), ModelKind.CHAT);
     }
 }

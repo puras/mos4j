@@ -157,7 +157,7 @@ public final class Mos4j {
      * @param protocol 协议
      * @param apiKey 密钥（可空 = 从环境变量取）
      * @param baseUrl 基地址（可空 = 协议官方地址）
-     * @param model 模型名（可空 = 环境变量，再退协议常用名）
+     * @param model 模型名（可空 = 环境变量；再空就报错——各家可用模型不同，框架不猜）
      * @param env 环境快照（可空 = 空表）
      * @return 装配好的模型
      */
@@ -172,7 +172,7 @@ public final class Mos4j {
      * @param protocol       协议
      * @param apiKey         密钥（可空 = 从环境变量取）
      * @param baseUrl        基地址（可空 = 协议官方地址）
-     * @param model          模型名（可空 = 环境变量，再退协议常用名）
+     * @param model          模型名（可空 = 环境变量；再空就报错，不猜协议常用名）
      * @param env            环境快照（可空 = 空表）
      * @param requireFinish  Gemini：是否要求结束原因（可空 = 要求；false = 逃生阀，给不报 finishReason 的网关用）
      * @return 装配好的模型

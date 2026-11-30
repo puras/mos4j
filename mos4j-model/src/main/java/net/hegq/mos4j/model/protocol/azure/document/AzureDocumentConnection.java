@@ -14,7 +14,7 @@ import java.util.Map;
  * @param subscriptionKey 订阅密钥（可空 = 无鉴权端点）
  * @param endpoint        服务端点（如 {@code https://xxx.cognitiveservices.azure.com}）
  * @param apiVersion      API 版本（可空 = {@link #DEFAULT_API_VERSION}）
- * @param modelId         模型 id（可空 = {@link #DEFAULT_MODEL}；如 {@code prebuilt-layout}）
+ * @param modelId         模型 id（必填；如 {@code prebuilt-layout}）
  */
 public record AzureDocumentConnection(String subscriptionKey, String endpoint, String apiVersion,
                                       String modelId) {
@@ -22,21 +22,7 @@ public record AzureDocumentConnection(String subscriptionKey, String endpoint, S
     /** 缺省 API 版本（GA）。 */
     public static final String DEFAULT_API_VERSION = "2024-11-30";
 
-    /** 缺省模型（版面分析：页、行、表格）。 */
-    public static final String DEFAULT_MODEL = "prebuilt-layout";
-
-    /**
-     * 常用构造（缺省 API 版本与模型）。
-     *
-     * @param subscriptionKey 订阅密钥（可空）
-     * @param endpoint        端点（可空）
-     * @return 连接面
-     */
-    public static AzureDocumentConnection of(String subscriptionKey, String endpoint) {
-        return new AzureDocumentConnection(subscriptionKey, endpoint, DEFAULT_API_VERSION, DEFAULT_MODEL);
-    }
-
-    /** 补齐默认值（端点去尾斜杠）。 */
+    /** 补齐默认值（端点去尾斜杠；API 版本可为空，模型 id 不可）。 */
     public AzureDocumentConnection normalized() {
         String base = endpoint == null || endpoint.isBlank() ? "" : endpoint.trim();
         while (base.endsWith("/")) {
@@ -44,12 +30,16 @@ public record AzureDocumentConnection(String subscriptionKey, String endpoint, S
         }
         return new AzureDocumentConnection(subscriptionKey, base,
                 apiVersion == null || apiVersion.isBlank() ? DEFAULT_API_VERSION : apiVersion,
-                modelId == null || modelId.isBlank() ? DEFAULT_MODEL : modelId);
+                modelId == null || modelId.isBlank() ? null : modelId.trim());
     }
 
     /** 提交解析的地址。 */
     public String analyzeUrl() {
         AzureDocumentConnection effective = normalized();
+        if (effective.modelId() == null) {
+            throw new IllegalArgumentException("azure-doc: 解析模型 id 不能为空"
+                    + "（如 prebuilt-layout；各家资源上可用的解析模型不同，框架不替你猜）");
+        }
         return effective.endpoint() + "/documentintelligence/documentModels/"
                 + effective.modelId() + ":analyze?api-version=" + effective.apiVersion();
     }

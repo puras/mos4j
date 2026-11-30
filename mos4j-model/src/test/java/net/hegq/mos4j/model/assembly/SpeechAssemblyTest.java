@@ -42,11 +42,13 @@ class SpeechAssemblyTest {
     }
 
     @Test
-    @DisplayName("缺省模型名按 kind 取")
-    void defaultModelPerKind() {
-        assertEquals("tts-1", Protocol.OPENAI.defaultModel(ModelKind.SPEECH));
-        assertEquals("whisper-1", Protocol.OPENAI.defaultModel(ModelKind.ASR));
-        assertThrows(IllegalArgumentException.class, () -> Protocol.OPENAI.defaultModel(ModelKind.FILE));
+    @DisplayName("装配：不给模型名就 fail-closed（不猜各家账号上已开通的模型）")
+    void assemblyWithoutModelNameFailsClosed() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> SpeechModels.of(Protocol.OPENAI, new ProviderConfig("k", null, null)));
+        assertTrue(error.getMessage().contains("模型名"), error.getMessage());
+        assertTrue(error.getMessage().contains("OPENAI_MODEL"),
+                "报错要点名该设哪个环境变量: " + error.getMessage());
     }
 
     @Test
@@ -55,8 +57,8 @@ class SpeechAssemblyTest {
         SpeechModel speech = SpeechModels.of(Protocol.OPENAI, new ProviderConfig("k", null, "my-tts"));
         assertEquals("my-tts", ((net.hegq.mos4j.model.protocol.openai.speech.OpenAiSpeechModel) speech).model());
 
-        TranscribeModel asr = TranscribeModels.of(Protocol.OPENAI, new ProviderConfig("k", null, null));
-        assertEquals("whisper-1",
+        TranscribeModel asr = TranscribeModels.of(Protocol.OPENAI, new ProviderConfig("k", null, "my-asr"));
+        assertEquals("my-asr",
                 ((net.hegq.mos4j.model.protocol.openai.asr.OpenAiTranscribeModel) asr).model());
     }
 

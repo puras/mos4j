@@ -52,7 +52,7 @@ public final class AgentsExample {
     public static void main(String[] args) throws IOException {
         String task = args.length > 0 && !args[0].isBlank() ? args[0] : "写一篇项目周报";
         ChatModel model = net.hegq.mos4j.sdk.Mos4j.defaultModel(
-                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, null);
+                net.hegq.mos4j.sdk.Mos4j.Protocol.OPENAI, null, null, null, System.getenv());
 
         System.out.println(orchestrate(model, task, null));
     }

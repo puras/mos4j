@@ -146,6 +146,7 @@ class Mos4jProtocolKnobsTest {
         Mos4j mos4j = Mos4j.builder()
                 .protocol(Mos4j.Protocol.GEMINI)
                 .apiKey("g-key")
+                .model("m")
                 .fileTools(false)
                 .requireFinish(false)
                 .logDir(tempDir().resolve("sessions"))

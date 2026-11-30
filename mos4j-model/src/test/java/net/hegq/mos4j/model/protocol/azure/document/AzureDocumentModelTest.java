@@ -40,7 +40,7 @@ class AzureDocumentModelTest {
     void setUp() throws IOException {
         server = new FakeModelServer();
         model = new AzureDocumentModel(
-                AzureDocumentConnection.of("key-123", server.baseUrl()));
+                new AzureDocumentConnection("key-123", server.baseUrl(), null, "prebuilt-layout"));
     }
 
     @AfterEach
@@ -153,7 +153,8 @@ class AzureDocumentModelTest {
     @Test
     @DisplayName("密钥不进日志")
     void connectionDoesNotEchoKey() {
-        String text = AzureDocumentConnection.of("key-secret", "https://x").toString();
+        String text = new AzureDocumentConnection("key-secret", "https://x", null, "prebuilt-layout")
+                .toString();
         assertFalse(text.contains("key-secret"), text);
         assertTrue(text.contains("***"), text);
     }

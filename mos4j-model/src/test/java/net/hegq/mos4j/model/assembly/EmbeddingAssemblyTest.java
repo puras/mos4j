@@ -25,13 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class EmbeddingAssemblyTest {
 
     @Test
-    @DisplayName("openai × embedding 能装配（模型名缺省取协议缺省）")
+    @DisplayName("openai × embedding 能装配（模型名由宿主给）")
     void openAiEmbeddingIsAssembled() {
         EmbeddingModel model = EmbeddingModels.of(Protocol.OPENAI,
-                new ProviderConfig("key", "http://127.0.0.1:1/v1", null));
+                new ProviderConfig("key", "http://127.0.0.1:1/v1", "my-embedding"));
 
         assertEquals("openai", model.provider());
-        assertEquals("text-embedding-3-small", ((OpenAiEmbeddingModel) model).model());
+        assertEquals("my-embedding", ((OpenAiEmbeddingModel) model).model());
     }
 
     @Test

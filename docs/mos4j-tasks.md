@@ -913,10 +913,19 @@
   - 口径：**不允许**一个大表 `create → Object`（编译期安全全丢，调用方全靠强转）；`ChatModels.standardRegistry()` 返回 `ModelRegistry<ChatModel>`（源码兼容消费方）。
   - 破坏性：泛型化是源码级改动（`agent` / `sdk.Mos4j` / starter / `examples/model` 少量改写）；`ModelRegistry.create` 签名不变。
   - 守护：未知名字 fail-closed（沿用）+ 跨 kind 名字冲突不互相污染 + `names()` 顺序 + 按 kind 取表取不到即 fail-closed。
-- [x] **T29.0.3 `Protocol.defaultModel(ModelKind)`**
-  - 落点：`assembly.Protocol` 的缺省模型名表按 kind 分组（`defaultModel(kind)`；`defaultModel()` 保留 = `defaultModel(CHAT)`）；未支持的组合返回空或抛错（**fail-closed，不猜**）。
-  - 口径：**装配入口按族分文件**（`ChatModels` / `EmbeddingModels` / …），**不做** `Models.of(kind, …)` 全 kind 巨型 `switch`——各族构造参数不同（如 `ofGemini(cfg, requireFinish)`），统一入口只能退化成返回 `Model` 或上泛型体操。跨层在**口径**上统一，不在签名上统一。
-  - 守护：每个「协议 × kind」缺省名的表驱动断言 + 未支持组合 fail-closed 并列出支持项。
+- [x] ~~**T29.0.3 `Protocol.defaultModel(ModelKind)`**~~ → **2026-11-30 回退：取消缺省模型名**
+  - 原落点：`assembly.Protocol` 的缺省模型名表按 kind 分组（`defaultModel(kind)`；`defaultModel()` = CHAT）。
+  - **回退理由**：各家账号上开通了哪些模型，SDK 无从知道——写死一个名字等于赌它「还在、还开通、
+    名字没改」，赌输的表现是「跑了半年突然 404」。缺省名是画蛇添足，已拿掉。
+  - **现在的口径**：模型名是装配的**必填项**（参数或环境变量），缺了装配期 fail-closed 并点名
+    该给什么（`assembly.ModelNames.require`，八个装配入口共用）；`Protocol` 只留变量名，
+    `kinds()` 改显式入参（矩阵仍由它派生）；适配器层的 `DEFAULT_MODEL` 一并删除，
+    保留 `DEFAULT_BASE_URL` / `DEFAULT_API_VERSION` / `DEFAULT_TIMEOUT`（协议事实，不是账号能力）。
+    详见 `docs/contract/API.md` §3.27。
+  - 口径（不变）：**装配入口按族分文件**（`ChatModels` / `EmbeddingModels` / …），**不做** `Models.of(kind, …)` 全 kind 巨型 `switch`——各族构造参数不同（如 `ofGemini(cfg, requireFinish)`），统一入口只能退化成返回 `Model` 或上泛型体操。跨层在**口径**上统一，不在签名上统一。
+  - 守护：每族一条 fail-closed（`AssemblyTruthTest.missingModelNameFailsClosed` /
+    `SpeechAssemblyTest` / `ImageVideoAssemblyTest` / `Mos4jAssemblyTest`），
+    报错要点名环境变量（`OPENAI_MODEL`）。
 - [x] **T29.0.4 异常与用量跨族复用（真正的统一面）**
   - 口径：全族统一 `StatusError` / `ModelTimeoutException` / `EmptyResponseException`，共享 `RetryPolicies` 分类器（本就 kind 无关，是现成红利）；**`Usage` 直接复用，不造 `XxxUsage`**（embedding 的 `completionTokens = 0`，`freshInput()` / `cacheHitRatio()` 口径照样成立）。
   - 口径：各族的 `*Response` 保持自家类型（只共用 `Usage` 与异常）；`EmptyResponseException` 的「空响应」定义按族各自写清（向量维度为 0 ≠ 文本为空白）。

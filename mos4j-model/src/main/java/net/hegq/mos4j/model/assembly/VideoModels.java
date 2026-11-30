@@ -61,9 +61,8 @@ public final class VideoModels {
         return registry;
     }
 
-    /** 模型名：宿主给了就用，没给就用方言缺省名。 */
+    /** 模型名：必填（框架不替宿主猜各家账号上已开通的视频模型）。 */
     private static String modelName(ProviderConfig config) {
-        String name = config.model();
-        return name == null || name.isBlank() ? DashScopeVideoModel.DEFAULT_MODEL : name;
+        return ModelNames.require(config, ModelSupport.DASHSCOPE, ModelKind.VIDEO);
     }
 }

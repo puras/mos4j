@@ -45,15 +45,12 @@ class AssemblyTruthTest {
     }
 
     @Test
-    void protocolCarriesEnvNamesAndDefaultModels() {
+    void protocolCarriesEnvNames() {
         assertEquals("OPENAI_API_KEY", Protocol.OPENAI.apiKeyEnv());
         assertEquals("OPENAI_BASE_URL", Protocol.OPENAI.baseUrlEnv());
         assertEquals("OPENAI_MODEL", Protocol.OPENAI.modelEnv());
         assertEquals("ANTHROPIC_API_KEY", Protocol.ANTHROPIC.apiKeyEnv());
         assertEquals("GEMINI_API_KEY", Protocol.GEMINI.apiKeyEnv());
-        assertEquals("gpt-4o-mini", Protocol.OPENAI.defaultModel());
-        assertEquals("claude-sonnet-4-5", Protocol.ANTHROPIC.defaultModel());
-        assertEquals("gemini-2.0-flash", Protocol.GEMINI.defaultModel());
     }
 
     @Test
@@ -115,23 +112,23 @@ class AssemblyTruthTest {
     @Test
     void chatModelsProduceBareModelsWithProviderIds() {
         assertEquals("openai",
-                ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, null)).provider());
+                ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, "m")).provider());
         assertEquals("anthropic",
-                ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, null)).provider());
+                ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, "m")).provider());
         assertEquals("gemini",
-                ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, null)).provider());
+                ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, "m")).provider());
 
         assertInstanceOf(OpenAiChatModel.class,
-                ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, null)));
+                ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, "m")));
         assertInstanceOf(AnthropicChatModel.class,
-                ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, null)));
+                ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, "m")));
         assertInstanceOf(GeminiChatModel.class,
-                ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, null)));
+                ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, "m")));
     }
 
     @Test
     void chatModelsDoNotDecorateOnTheirOwn() {
-        ChatModel model = ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, null));
+        ChatModel model = ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, "m"));
 
         assertFalse(model instanceof ChatModelDecorator,
                 "工厂只装配裸模型：横切能力（重试 / 超时 / 降级 / 观测）由调用方显式叠加");
@@ -140,35 +137,29 @@ class AssemblyTruthTest {
     @Test
     void chatModelsDoNotRequireAKey() {
         // 模型域不替宿主决定「密钥必需与否」：无密钥也得能装出来（本地无鉴权端点）。
-        assertEquals("openai", ChatModels.of(Protocol.OPENAI, ProviderConfig.of(null, null, null)).provider());
-        assertEquals("openai", ChatModels.of(Protocol.OPENAI, null).provider());
+        // 模型名是必填项，密钥不是——两件事分开。
+        assertEquals("openai", ChatModels.of(Protocol.OPENAI, ProviderConfig.of(null, null, "m")).provider());
     }
 
     @Test
     void nullProtocolFailsClosed() {
-        assertThrows(IllegalArgumentException.class, () -> ChatModels.of(null, ProviderConfig.of("k", null, null)));
+        assertThrows(IllegalArgumentException.class, () -> ChatModels.of(null, ProviderConfig.of("k", null, "m")));
     }
 
-    // ------------------------------------------------------------------ 缺省模型名落到请求里
+    // ------------------------------------------------------------------ 模型名是必填项
 
     @Test
-    void defaultModelNameReachesTheWire() throws IOException {
-        try (FakeModelServer server = new FakeModelServer()) {
-            server.respondJson("""
-                    {"choices":[{"index":0,"message":{"role":"assistant","content":"好"},
-                    "finish_reason":"stop"}]}
-                    """);
+    void missingModelNameFailsClosed() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, null)));
 
-            ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", server.baseUrl(), null))
-                    .chat(Request.ofUser("问"));
-
-            assertTrue(server.lastRequestBody().contains("gpt-4o-mini"),
-                    "没给模型名就用协议缺省名（且要真的进请求体）: " + server.lastRequestBody());
-        }
+        assertTrue(error.getMessage().contains("模型名"), error.getMessage());
+        assertTrue(error.getMessage().contains("OPENAI_MODEL"),
+                "报错要点名该设哪个环境变量: " + error.getMessage());
     }
 
     @Test
-    void givenModelNameWinsOverTheDefault() throws IOException {
+    void givenModelNameReachesTheWire() throws IOException {
         try (FakeModelServer server = new FakeModelServer()) {
             server.respondJson("""
                     {"choices":[{"index":0,"message":{"role":"assistant","content":"好"},
@@ -183,33 +174,24 @@ class AssemblyTruthTest {
     }
 
     @Test
-    void blankModelNameFallsBackToTheDefault() throws IOException {
-        try (FakeModelServer server = new FakeModelServer()) {
-            server.respondJson("""
-                    {"choices":[{"index":0,"message":{"role":"assistant","content":"好"},
-                    "finish_reason":"stop"}]}
-                    """);
-
-            ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", server.baseUrl(), "  "))
-                    .chat(Request.ofUser("问"));
-
-            assertTrue(server.lastRequestBody().contains("gpt-4o-mini"),
-                    "只给空白等于没给: " + server.lastRequestBody());
-        }
+    void blankModelNameFailsClosed() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, "  ")),
+                "只给空白等于没给（不能悄悄变成一个瞎猜的名字）");
     }
 
     // ------------------------------------------------------------------ Gemini 逃生阀
 
     @Test
     void geminiRequiresFinishByDefault() {
-        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, null));
+        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"));
 
         assertTrue(model.requireFinish(), "缺省要求结束原因（缺 finishReason 即按截断处理）");
     }
 
     @Test
     void geminiEscapeHatchIsReal() {
-        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, null), false);
+        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"), false);
 
         assertFalse(model.requireFinish(), "逃生阀必须真的关掉要求（不是被忽略的旋钮）");
     }
@@ -217,9 +199,9 @@ class AssemblyTruthTest {
     @Test
     void perProtocolEntriesReturnTheConcreteType() {
         // 协议在编译期定死时走这三个入口：名字直白，且不用强转就能用协议专属能力。
-        OpenAiChatModel openai = ChatModels.ofOpenAI(ProviderConfig.of("k", null, null));
-        AnthropicChatModel anthropic = ChatModels.ofAnthropic(ProviderConfig.of("k", null, null));
-        GeminiChatModel gemini = ChatModels.ofGemini(ProviderConfig.of("k", null, null));
+        OpenAiChatModel openai = ChatModels.ofOpenAI(ProviderConfig.of("k", null, "m"));
+        AnthropicChatModel anthropic = ChatModels.ofAnthropic(ProviderConfig.of("k", null, "m"));
+        GeminiChatModel gemini = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"));
 
         assertEquals("openai", openai.provider());
         assertEquals("anthropic", anthropic.provider());
@@ -229,7 +211,7 @@ class AssemblyTruthTest {
 
     @Test
     void perProtocolEntriesAndTheGenericOneAgree() {
-        ProviderConfig config = ProviderConfig.of("k", null, null);
+        ProviderConfig config = ProviderConfig.of("k", null, "m");
 
         assertEquals(ChatModels.ofOpenAI(config).provider(),
                 ChatModels.of(Protocol.OPENAI, config).provider());
@@ -281,21 +263,22 @@ class AssemblyTruthTest {
 
             ChatModels.standardRegistry().create("openai", Map.of(
                             ProviderConfig.KEY_API_KEY, "k",
-                            ProviderConfig.KEY_BASE_URL, server.baseUrl()))
+                            ProviderConfig.KEY_BASE_URL, server.baseUrl(),
+                            ProviderConfig.KEY_MODEL, "my-model"))
                     .chat(Request.ofUser("问"));
 
-            assertTrue(server.lastRequestBody().contains("gpt-4o-mini"),
-                    "注册表也要用协议的缺省模型名: " + server.lastRequestBody());
+            assertTrue(server.lastRequestBody().contains("my-model"),
+                    "配置表里的模型名要真的进请求体: " + server.lastRequestBody());
             assertEquals("Bearer k", server.lastAuthHeader(), "密钥要真的进鉴权头");
         }
     }
 
     @Test
-    void standardRegistryAcceptsNullConfig() throws Exception {
-        ChatModel model = ChatModels.standardRegistry().create("gemini", null);
+    void standardRegistryFailsClosedWhenModelNameIsMissing() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> ChatModels.standardRegistry().create("gemini", null));
 
-        assertInstanceOf(GeminiChatModel.class, model);
-        assertEquals("gemini", model.provider());
+        assertTrue(error.getMessage().contains("模型名"), error.getMessage());
     }
 
     @Test
@@ -309,7 +292,8 @@ class AssemblyTruthTest {
 
             var response = ChatModels.standardRegistry().create("openai", Map.of(
                             ProviderConfig.KEY_API_KEY, "k",
-                            ProviderConfig.KEY_BASE_URL, server.baseUrl()))
+                            ProviderConfig.KEY_BASE_URL, server.baseUrl(),
+                            ProviderConfig.KEY_MODEL, "my-model"))
                     .chat(Request.ofUser("问"));
 
             assertEquals("好", response.message().content());
