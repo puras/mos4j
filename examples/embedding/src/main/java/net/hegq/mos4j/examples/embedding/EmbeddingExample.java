@@ -41,13 +41,13 @@ public final class EmbeddingExample {
      *
      * @param args 不用
      */
-    public static void main(String[] args) {
+    static void main(String[] args) {
         EmbeddingModel embedding = embeddingModel();
-        RerankModel rerank = rerankModel();
+//        RerankModel rerank = rerankModel();
 
         try {
             embedBatch(embedding);
-            rerankCandidates(rerank);
+//            rerankCandidates(rerank);
         } catch (RuntimeException error) {
             System.out.println("[失败] " + classify(error) + "：" + error.getMessage());
         }

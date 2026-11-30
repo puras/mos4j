@@ -85,15 +85,6 @@
     <!-- 编译与运行时目标：JDK 25 -->
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-
-    <!--
-      内部私服发布参数（2026-11-07 裁决：不发 Maven Central，改发内部私服）。
-      这些属性**故意不给默认值**：未显式传入时 deploy 会带着未解析的属性名失败（fail-closed），
-      而不是悄悄发到某个默认地址。仓库里不写死任何环境地址与账号。
-      用法见 docs/release.md §5。
-    -->
-    <mos4j.distribution.releaseRepoId>internal-releases</mos4j.distribution.releaseRepoId>
-    <mos4j.distribution.snapshotRepoId>internal-snapshots</mos4j.distribution.snapshotRepoId>
   </properties>
 
   <dependencyManagement>
@@ -361,27 +352,6 @@
           </plugin>
         </plugins>
       </build>
-    </profile>
-
-    <!--
-      内部私服发布（2026-11-07 裁决：先发内部私服，暂不发 Maven Central）。
-      与 `release` profile **正交**：release 管附件与签名，internal-publish 管上传地址。
-      两者要一起用：-Prelease,internal-publish deploy
-      地址与仓库 id 一律由命令行 -D 注入（见 docs/release.md §5），仓库里不写死环境信息。
-      未注入地址 → deploy 失败并报出未解析的属性名（fail-closed），不会误发。
-    -->
-    <profile>
-      <id>internal-publish</id>
-      <distributionManagement>
-        <repository>
-          <id>${mos4j.distribution.releaseRepoId}</id>
-          <url>${mos4j.distribution.releaseUrl}</url>
-        </repository>
-        <snapshotRepository>
-          <id>${mos4j.distribution.snapshotRepoId}</id>
-          <url>${mos4j.distribution.snapshotUrl}</url>
-        </snapshotRepository>
-      </distributionManagement>
     </profile>
   </profiles>
 </project>
