@@ -2,6 +2,7 @@ package net.hegq.mos4j.model.catalog;
 
 import net.hegq.mos4j.model.ModelKind;
 import net.hegq.mos4j.model.chat.ChatModel;
+import net.hegq.mos4j.model.embedding.EmbeddingModel;
 
 /**
  * 模型目录里的一项（对齐 Go 参考实现 {@code mos.ModelOption}）。
@@ -61,5 +62,32 @@ public record ModelOption<T>(ModelKind kind, String id, String label, T model) {
      */
     public static ModelOption<ChatModel> chat(String id, String label, ChatModel model) {
         return new ModelOption<>(ModelKind.CHAT, id, label, model);
+    }
+
+    /**
+     * embedding 目录项（标签缺省为 ID）。
+     *
+     * @param id    模型标识
+     * @param model 模型对象
+     * @return 目录项
+     */
+    public static ModelOption<EmbeddingModel> embedding(String id, EmbeddingModel model) {
+        return embedding(id, id, model);
+    }
+
+    /**
+     * embedding 目录项。
+     *
+     * <p><b>为什么宿主需要它</b>：检索链路里「换嵌入模型」跟「换会话模型」是同一件事，
+     * 都得让目录同时报「这是哪一 kind」与句柄——否则宿主要么自己维护一张 kind → 句柄的表
+     * （两处真源），要么把 embedding 模型当成 chat 模型塞进目录（类型上不可能）。
+     *
+     * @param id    模型标识
+     * @param label 展示名
+     * @param model 模型对象
+     * @return 目录项
+     */
+    public static ModelOption<EmbeddingModel> embedding(String id, String label, EmbeddingModel model) {
+        return new ModelOption<>(ModelKind.EMBEDDING, id, label, model);
     }
 }

@@ -1488,6 +1488,168 @@ public interface ChatModel {
 
 ---
 
+### 3.23 模型族扩展第 2 批：`Model` 薄接口 + 按 kind 分表 + 嵌入 / 重排序（2026-11-30 已落地）
+
+> **动因**：模型域至今只有 chat 一族。宿主最常要的第二族是 **embedding**；
+> `ModelKind` / `Artifact` / `TaskHandle` / `Usage` 这些跨 kind 底座已经在了——
+> 缺的是**契约、方言格与装配面**。本批按生命周期形状分批（一次 JSON 同步 → 二进制进出
+> → 异步状态机 → Realtime），风险不叠加。
+
+#### 3.23.1 `Model`：只有一问——「跟谁说话」
+
+```java
+package net.hegq.mos4j.model;
+
+public interface Model {
+    default String provider() { return getClass().getSimpleName(); }  // 宿主自带模型的缺省
+}
+```
+
+- `chat.ChatModel` / `embedding.EmbeddingModel` / `rerank.RerankModel` 都 `extends Model`。
+- **不放 `capabilities()`**：能力位是 chat 协议内部的概念（函数调用 / 流式 / 结构化输出 / 多模态 / 推理）。
+  搬上去等于宣称「embedding 也支持 STREAMING」——一个永远不会成立的事实。
+- **不放统一调用面**：各族形状完全不同（chat 是请求⇄响应、嵌入是一批 JSON、图像是异步任务），
+  硬凑共同面只能退化成 `Object call(Object)`。
+- **方法数有守护**：`ModelContractTest` 用反射断言「`Model` 上只有一个方法」——往里塞第二样东西会红。
+
+#### 3.23.2 按 kind 分表：`ModelRegistry<T>` + `ModelRegistries`
+
+```java
+public final class ModelRegistry<T> {
+    @FunctionalInterface public interface Factory<T> { T create(Map<String, String> config) throws Exception; }
+    public void register(String name, Factory<T> factory);
+    public T create(String name, Map<String, String> config) throws Exception;   // 未知名字 fail-closed
+    public List<String> names();   // 字典序
+}
+
+public final class ModelRegistries {
+    public <T> void put(ModelKind kind, Class<T> type, ModelRegistry<T> registry);
+    public <T> ModelRegistry<T> registry(ModelKind kind, Class<T> type);   // 类型对不上 → fail-closed
+    public Model create(ModelKind kind, String name, Map<String, String> config);  // 跨表只给 Model
+    public List<ModelKind> kinds();
+}
+```
+
+- **不做大表 `create → Object`**：编译期安全全丢，调用方全靠强转，错到运行时才炸。
+  按 kind 分表后，两张表的 `names()` 互不可见（跨族同名不互相污染）。
+- **跨表一次只能拿 `Model`**：要具体类型就按 kind 取回**有类型**的那张表（`registry(kind, Class)`），
+  由编译期保证——不需要在调用方写 `instanceof` 链。
+- **类型是登记时校验的**：`put` 记下这张表产出的类型，取表时对不上就 fail-closed
+  （「以为拿的是 embedding 表、其实拿到 chat 表」必须在取表那一刻炸）。
+- **缺 kind 也是 fail-closed**：报错并列出已装的 kind（不给「静默给一张空表」）。
+
+#### 3.23.3 嵌入族契约（`model.embedding`）
+
+```java
+public interface EmbeddingModel extends Model {
+    EmbeddingResponse embed(EmbeddingRequest request, CancellationToken cancellation);
+    default EmbeddingResponse embed(EmbeddingRequest request);
+}
+
+public record EmbeddingRequest(List<String> inputs, Integer dimensions, String encodingFormat);
+public record EmbeddingResponse(List<float[]> vectors, Usage usage, String model);
+```
+
+| 口径 | 内容 |
+|---|---|
+| 顺序 | 第 i 个向量就是第 i 段文本的；服务端乱序返回时由方言层按 `index` 归位（错配是静默的） |
+| 空输入 | 空表 / 空白文本 / `null` 一律 fail-closed（不发请求，也不返回空向量） |
+| 维度 | `dimensions` **透传**（Matryoshka 截断在服务端做）；**本地不截断**——前 k 维不是「小模型」 |
+| 零维向量 | 非法值 → 方言层翻成 `EmptyResponseException`（坏响应 = 瞬时故障，值得重试） |
+| 用量 | 复用 `Usage`（输出侧恒为 0）；**不造 `EmbeddingUsage`** |
+| 线格式 | `float` / `base64`（float32 小端）；只认这两种——收了别的值等于假装支持，最后在解析处炸 |
+
+#### 3.23.4 重排序族契约（`model.rerank`）
+
+```java
+public interface RerankModel extends Model {
+    RerankResponse rerank(RerankRequest request, CancellationToken cancellation);
+    default RerankResponse rerank(RerankRequest request);
+}
+
+public record RerankRequest(String query, List<String> documents, Integer topN);
+public record RerankResult(int index, double score, String document);
+public record RerankResponse(List<RerankResult> results, Usage usage);
+```
+
+- **结果必带原始下标**（`index`）：宿主手里是原始顺序的候选数组，下标是「把分数贴回去」的唯一凭据。
+  按文档文本反查会在「同一段文本出现两次」时错配。
+- **降序是契约**：构造时排好（同分保持原顺序——同分的相对次序是服务端的语义，不该被改写）。
+- **没有一条相关 = 空结果**，不是错误。
+- **与 embedding 分开**：两者都是「一次 JSON 同步」，但语义不同（向量与查询无关，分数相对查询）。
+  合并成一个接口会让「只做 embedding 的服务」被迫实现一个永远抛异常的方法。
+
+#### 3.23.5 方言格与支持矩阵（装配期 fail-closed）
+
+| 方言 | chat | 嵌入 | 重排序 |
+|---|---|---|---|
+| `openai` | ✅ | ✅（`/embeddings`） | — |
+| `anthropic` | ✅ | — | — |
+| `gemini` | ✅ | — | — |
+| `cohere` | —（没有 chat 面） | — | ✅（`/rerank`） |
+
+```java
+public final class ModelSupport {
+    public static final String COHERE = "cohere";
+    public static Set<String> dialects();
+    public static Set<ModelKind> kinds(String dialectId);
+    public static Set<String> dialects(ModelKind kind);
+    public static boolean supports(String dialectId, ModelKind kind);
+    public static void require(String dialectId, ModelKind kind);   // 不支持 → 报错并打出整张矩阵
+    public static String matrix();
+}
+```
+
+- **`Protocol` 枚举只收有 chat 面的方言**：它同时是 SDK 门面（`Mos4j.Protocol`）的一一对应表——
+  门面只「按协议装一个 chat 模型」，把 `cohere` 塞进去会多出一个
+  「`defaultModel(COHERE)` 该返回什么」的无解分支。
+- **rerank 不塞进 `protocol.openai`**：OpenAI 没有官方 rerank 口径，事实兼容面是
+  Cohere 风格 `/rerank`（Jina / vLLM / 百炼 / SiliconFlow 均兼容）。
+- **矩阵是唯一真源**：`Protocol.kinds()` 与 `ModelSupport` 派生自同一张表；
+  改矩阵要连带 `Protocol` 的缺省模型名表、本节、以及各族装配入口的 `of(...)`。
+- **未支持的组合装配期就炸**（不是运行时 404）：错误里带整张矩阵。
+
+#### 3.23.6 装配面（按族分文件，不做全 kind 巨型 switch）
+
+```java
+public final class EmbeddingModels {
+    public static EmbeddingModel of(Protocol protocol, ProviderConfig config);   // 不支持 → fail-closed
+    public static OpenAiEmbeddingModel ofOpenAI(ProviderConfig config);
+    public static ModelRegistry<EmbeddingModel> standardRegistry();              // 只有真做了适配器的方言
+}
+
+public final class RerankModels {
+    public static RerankModel of(String dialectId, ProviderConfig config);       // 方言 id（cohere 不在 Protocol 里）
+    public static CohereRerankModel ofCohere(ProviderConfig config);
+    public static ModelRegistry<RerankModel> standardRegistry();
+}
+```
+
+- **按族分文件**：各族构造参数不同（chat 的 Gemini 有 `requireFinish` 逃生阀），
+  统一入口只能退化成返回 `Model` 或上泛型体操。跨族统一在**口径**上，不在签名上。
+- **方言级连接配置**：OpenAI 方言抽出 `OpenAiConnection`（鉴权 / 基址 / 超时 / 附加头）——
+  这是「第二个 kind 落地后」才定形的共享面（模型名不进共享面：同一条连接上 chat 与
+  embedding 的模型名不同）。Cohere 方言**不复用**它（两家现在都是 `Bearer` 鉴权是巧合，
+  共用会让「某家改鉴权方式」牵动另一家）。
+- **产出的是裸模型**：装饰器（重试 / 超时 / 缓存）不自动装——各族语义不同，必须显式。
+- **模型域只装配**：不读环境变量、不要求密钥、不装装饰器。
+
+#### 3.23.7 示例
+
+- 新增 `examples/embedding`（第一个非 chat kind 的示例模块）：演示批量顺序、维度透传、
+  rerank 下标映射、失败分类；用例用替身模型跑，不碰网络。
+
+#### 3.23.8 验证
+
+- 「mos4j-model」新增 `ModelContractTest` 4 / `ModelRegistriesTest` 6 / `ModelSupportTest` 10 /
+  `EmbeddingContractTest` 9 / `RerankContractTest` 6 / `OpenAiEmbeddingModelTest` 12 /
+  `CohereRerankModelTest` 10 / `EmbeddingAssemblyTest` 8 条，model **172 → 237**；
+- 「mos4j-example-embedding」新增 `EmbeddingExampleTest` 4 条；
+- 四套 reactor 复跑（2026-11-30）：默认 **1082 / 0 / 0 / 7**、`-Pstarter` **1106**、
+  `-Pexamples` **1147**、`-Pexamples,mcp` **1150**，均为 `0 失败 / 0 错误`。
+
+---
+
 ## 4. 关键文案表（照抄 Go，语义等价的小差异须 PR 说明）
 
 | 场景 | 文案 |

@@ -70,7 +70,7 @@ class ModelRegistryTest {
 
     @Test
     void aRegisteredProviderIsCreatedByName() throws Exception {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         registry.register("openai", config -> new Fake("openai:" + config.get("model")));
 
         ChatModel model = registry.create("openai", Map.of("model", "gpt-x"));
@@ -80,7 +80,7 @@ class ModelRegistryTest {
 
     @Test
     void anUnknownProviderFailsClosed() {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         registry.register("openai", config -> new Fake("openai"));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
@@ -92,7 +92,7 @@ class ModelRegistryTest {
 
     @Test
     void theNamesAreSorted() {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         registry.register("openai", config -> new Fake("openai"));
         registry.register("anthropic", config -> new Fake("anthropic"));
         registry.register("gemini", config -> new Fake("gemini"));
@@ -103,7 +103,7 @@ class ModelRegistryTest {
 
     @Test
     void anEmptyNameIsRejected() {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
 
         assertThrows(IllegalArgumentException.class, () -> registry.register("", config -> new Fake("x")));
         assertThrows(IllegalArgumentException.class, () -> registry.register(null, config -> new Fake("x")));
@@ -112,7 +112,7 @@ class ModelRegistryTest {
 
     @Test
     void aFactoryFailureIsNotSwallowed() {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         registry.register("broken", config -> {
             throw new IllegalStateException("没有 api_key");
         });
@@ -125,7 +125,7 @@ class ModelRegistryTest {
 
     @Test
     void theRegistryIsUsableFromSeveralThreads() throws Exception {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         AtomicInteger created = new AtomicInteger();
         registry.register("openai", config -> {
             created.incrementAndGet();
@@ -161,7 +161,7 @@ class ModelRegistryTest {
 
     @Test
     void registeringTheSameNameTwiceOverridesTheFactory() throws Exception {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         registry.register("openai", config -> new Fake("第一个"));
         registry.register("openai", config -> new Fake("第二个"));
 
@@ -173,7 +173,7 @@ class ModelRegistryTest {
 
     @Test
     void aNullConfigIsTreatedAsEmpty() throws Exception {
-        ModelRegistry registry = new ModelRegistry();
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         List<String> seen = new ArrayList<>();
         registry.register("openai", config -> {
             seen.add(String.valueOf(config));

@@ -117,8 +117,8 @@ public final class ChatModels {
      *
      * @return 注册了三个标准协议的注册表
      */
-    public static ModelRegistry standardRegistry() {
-        ModelRegistry registry = new ModelRegistry();
+    public static ModelRegistry<ChatModel> standardRegistry() {
+        ModelRegistry<ChatModel> registry = new ModelRegistry<>();
         for (Protocol protocol : Protocol.values()) {
             registry.register(protocol.id(),
                     config -> of(protocol, ProviderConfig.from(config)));

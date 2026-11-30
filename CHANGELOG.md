@@ -492,3 +492,76 @@
 - 四套 reactor 复跑（2026-11-26）：默认 **1017 / 0 / 0 / 7**、`-Pstarter` **1041**、
   `-Pexamples` **1078**、`-Pexamples,mcp` **1081**，均为 `0 失败 / 0 错误`。
 - 环境备注：本机沙箱禁写 `~/.m2`，`dependency:analyze` 仍未执行（不是无告警，是没跑成）。
+
+---
+
+## 未发布 —— 模型族扩展第 2 批：`Model` 薄接口 + 按 kind 分表 + 嵌入 / 重排序（2026-11-30）
+
+> 动因：模型域至今只有 chat 一族，而宿主最常要的第二族是 **embedding**。
+> `ModelKind` / `Artifact` / `TaskHandle` / `Usage` 这些跨 kind 底座已经在了——
+> 缺的是**契约、方言格与装配面**。本批按生命周期形状分批（一次 JSON 同步 → 二进制进出
+> → 异步状态机 → Realtime），风险不叠加。
+
+### 新增：跨族公共面
+
+- **`net.hegq.mos4j.model.Model`**：跨族最小公共面——**只有 `provider()` 一个方法**
+  （「跟谁说话」）。`ChatModel` / `EmbeddingModel` / `RerankModel` 都挂在它下面。
+  - 不放 `capabilities()`：能力位是 chat 协议内部概念，搬上去等于宣称「embedding 也支持 STREAMING」。
+  - 不做统一调用面：各族形状不同，硬凑只能退化成 `Object call(Object)`。
+  - **方法数有守护**：`ModelContractTest` 反射断言「只有一个方法」。
+- **`ModelRegistry<T>`**（泛型化）+ **`Factory<T>`**：一张表只产一种族的模型。
+  `ChatModels.standardRegistry()` 改返回 `ModelRegistry<ChatModel>`。
+- **`ModelRegistries`**：按 kind 分表的容器（`put` / `registry(kind, Class)` / `create(kind, …)`）。
+  - 跨表一次只能拿 `Model`；要具体类型就取回**有类型**的那张表（编译期保证）。
+  - **不做大表 `create → Object`**：那张表的错全靠强转到运行时才炸。
+  - 两张表的 `names()` 互不可见（跨族同名不互相污染）。
+- **`ModelOption.embedding(...)`**：目录项的 kind 与句柄由工厂方法保证一致。
+
+### 新增：嵌入族（`net.hegq.mos4j.model.embedding`）
+
+- **`EmbeddingModel`**（同步一次 JSON；无流式、无 `capabilities()`）、
+  **`EmbeddingRequest`**（`inputs` / `dimensions` / `encodingFormat`）、
+  **`EmbeddingResponse`**（`vectors` / `usage` / `model`）。
+  - 向量与输入**按下标一一对应**（服务端乱序时按 `index` 归位——错配是静默的）。
+  - `dimensions` **透传**（Matryoshka 截断在服务端做），**本地不截断**。
+  - 空 / 空白输入 fail-closed；**零维向量 = 坏响应** → `EmptyResponseException`。
+  - 用量复用 `Usage`（输出侧恒为 0），**不造 `EmbeddingUsage`**。
+
+### 新增：重排序族（`net.hegq.mos4j.model.rerank`）
+
+- **`RerankModel`** / **`RerankRequest`**（`query` / `documents` / `topN`）/
+  **`RerankResult`**（`index` / `score` / `document`）/ **`RerankResponse`**。
+  - 结果**必带原始下标**：宿主靠它把分数贴回自己的候选数组（按文本反查会在重复文本上错）。
+  - **降序是契约**：构造时排好（同分保持原顺序）。
+  - 与 embedding 分开：两者都是「一次 JSON 同步」，但语义不同（向量与查询无关，分数相对查询）。
+
+### 新增：方言格与装配面
+
+- **`assembly.ModelSupport`**：方言 × kind 支持矩阵的唯一真源
+  （`dialects` / `kinds` / `supports` / `require` / `matrix`）。
+  未支持的组合**装配期就报错**并打出整张矩阵（不是运行时 404）。
+- **`Protocol`**：缺省模型名改按 kind 分组（`defaultModel(ModelKind)`；`defaultModel()` = CHAT），
+  `OPENAI` 同时提供 `EMBEDDING`（`text-embedding-3-small`）。
+  **枚举只收有 chat 面的方言**——`cohere` 只有 rerank 面，不进枚举（门面是「按协议装 chat 模型」）。
+- **`protocol.openai.OpenAiConnection`**：方言级连接面（鉴权 / 基址 / 超时 / 附加头）。
+  这是「第二个 kind 落地后」才定形的共享面（模型名不进共享面）。`OpenAiConfig` 改为委托它
+  （公开签名不变，源码兼容）。
+- **`protocol.openai.embedding.OpenAiEmbeddingModel`**：`/embeddings` 适配器
+  （`float` 与 `base64` 两种线格式、`dimensions` 透传、按 `index` 归位、条数对不上直接失败）。
+- **`protocol.cohere.rerank.CohereRerankModel`**：Cohere 风格 `/rerank` 适配器
+  （结果降序 + 原始下标、`top_n` 透传且本地再截一次、计费单位 / token 两种用量口径）。
+  **不塞进 `protocol.openai`**：OpenAI 没有官方 rerank 口径，事实兼容面是 Cohere 风格。
+- **`assembly.EmbeddingModels`** / **`assembly.RerankModels`**：按族分文件的装配面
+  （不做全 kind 巨型 `switch`——各族构造参数不同）。
+- **`examples/embedding`**：第一个非 chat kind 的示例模块（批量顺序 / 维度 / 下标映射 / 失败分类）。
+
+### 测试与基线
+
+- 「mos4j-model」新增 `ModelContractTest` 4 / `ModelRegistriesTest` 6 / `ModelSupportTest` 10 /
+  `EmbeddingContractTest` 9 / `RerankContractTest` 6 / `OpenAiEmbeddingModelTest` 12 /
+  `CohereRerankModelTest` 10 / `EmbeddingAssemblyTest` 8 条，model **172 → 237**；
+- 「mos4j-example-embedding」新增 `EmbeddingExampleTest` 4 条（替身模型，不碰网络）；
+- 四套 reactor 复跑（2026-11-30）：默认 **1082 / 0 / 0 / 7**、`-Pstarter` **1106**、
+  `-Pexamples` **1147**（示例自身 65 条）、`-Pexamples,mcp` **1150**，均为 `0 失败 / 0 错误`；
+  默认 reactor 仍**恰为六个模块**。
+

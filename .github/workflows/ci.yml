@@ -106,5 +106,5 @@ jobs:
       - name: Dependency hygiene (examples)
         run: >
           ./mvnw -B -Pexamples,mcp
-          -pl examples/testkit,examples/minimal,examples/chat,examples/agents,examples/skills,examples/subagent,examples/recovery,examples/mcp
+          -pl examples/testkit,examples/minimal,examples/embedding,examples/chat,examples/agents,examples/skills,examples/subagent,examples/recovery,examples/mcp
           -am dependency:analyze -Dmdep.analyze.failOnWarning=true

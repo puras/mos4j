@@ -63,7 +63,7 @@ public final class ModelSurface {
      *
      * @return 注册了 openai / anthropic / gemini 的注册表
      */
-    public static ModelRegistry registry() {
+    public static ModelRegistry<ChatModel> registry() {
         return ChatModels.standardRegistry();
     }
 

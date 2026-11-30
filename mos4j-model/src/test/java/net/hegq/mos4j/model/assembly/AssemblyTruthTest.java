@@ -244,7 +244,7 @@ class AssemblyTruthTest {
 
     @Test
     void standardRegistryMapsTheThreeProtocols() {
-        ModelRegistry registry = ChatModels.standardRegistry();
+        ModelRegistry<ChatModel> registry = ChatModels.standardRegistry();
 
         assertEquals(List.of("anthropic", "gemini", "openai"), registry.names(),
                 "注册表只做名字 → 工厂的映射，三个标准协议都在");

@@ -39,7 +39,7 @@ class ModelSurfaceTest {
     @Test
     @DisplayName("注册表：三个方言都注册了，按名字装配；未注册的名字 fail-closed 并列出已有名字")
     void registryAssemblesByProviderName() throws Exception {
-        ModelRegistry registry = ModelSurface.registry();
+        ModelRegistry<ChatModel> registry = ModelSurface.registry();
 
         assertEquals(List.of("anthropic", "gemini", "openai"), registry.names());
 

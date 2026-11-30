@@ -879,3 +879,149 @@
   - **E10.10 收掉 chat 示例里的异步/产物演示（方案 A）**：`TaskHandle` / `TaskStatus` / `TaskPoller` + `Artifact` 服务的是图像 / 视频生成、文档解析这类 kind，chat 是同步的「一次请求换一次响应」，**没有那条生命周期**。在 chat 示例里演假状态转移 + 编造的 4 字节 PNG，恰好违反本示例自己写的「不假装它们能跑」。做法：`ModelSurface` 去掉 `awaitTerminal` / `requireArtifact` / `describe` / `promoteToDisk`（类注释从四件事收为两件）；删 `ScriptedTaskPoller`；`printAssembly` 去掉 `[异步]` / `[产物]` 两段；`ModelSurfaceTest` 13 → 8 条（异步/产物语义由 mos4j-model 的 `TaskHandleTest` 9 条 / `ArtifactTest` 9 条守）。真场景随第一个非 chat kind 落地时单独出模块。验证：`-Pexamples` **1041**、`-Pexamples,mcp` **1044**，全绿。
   - **E10.8 文档同步**：`CHANGELOG.md`（新节 + 机械门基线 + 基线演进链 + 示例集 #10 补一句）、`README.md`、`docs/release.md`、`docs/contract/{MCP-STATUS,REVIEW-SHEET,INVARIANT-TESTS,INVARIANT-TEST-MAP,SELF-INVENTED,GO-DIFF}.md`、`examples/README.md`、`examples/model/README.md`；`docs/mos4j-tasks.md` 追加本条。
   - **本批不做**：历史持久化 / 压缩 / 裁剪（属会话层）；循环里不做默默重试（要重试就在 `decorate` 里显式叠）。
+
+---
+
+## T29 模型族扩展第 2 批：按 kind 逐族落地（2026-11-27 立项；T29.0 + T29.1 已完成于 2026-11-30）
+
+> 动因：`mos4j-model` 至今只有 chat 一个族（`Capability` / `Request` / `Response` / 装饰器全部锁 chat），而
+> 宿主最常要的第二族是 **embedding**；T28.5 明确挂了两笔账（`ModelRegistry` 按 kind 键化、装饰器壳的边界）
+> 都要等「第一个非 chat kind」来清。同时 `ModelKind` / `Artifact` / `TaskHandle` / `TaskPoller` / `Usage`
+> 这些跨 kind 底座已经在了——缺的是契约、方言格与装配面。
+
+**分批口径（不按厂商，按生命周期形状）**：
+
+| 批 | 族 | 形状 | 本批新增的机制 | 风险 |
+|---|---|---|---|---|
+| **T29.0** | —（跨族前置） | — | `Model` 薄接口、`ModelRegistry<T>` 键化、`defaultModel(kind)`、异常与 `Usage` 跨族复用 | 低（行为零变化） |
+| **T29.1** | embedding / rerank | 一次 JSON 同步 | 第一条非 chat 契约 + 方言格 + 装配入口 | 低 |
+| **T29.2** | ASR / TTS / 文件解析 | 二进制进 / 二进制出（或 SSE 音频块） | `Source` 输入、`BinaryStreamEmitter`、`HttpTransport` 二进制与 multipart | 中（数据形态） |
+| **T29.3** | 图像 / 视频 | 异步：提交 → 轮询 → 取产物 | `TaskPoller` 首个真实现 + `ArtifactSink` 落盘策略 | 高（状态机） |
+| **T29.4** | Realtime | WebSocket 双向 | 独立传输 | 高（建议暂缓，先写「不做」边界） |
+
+> 铁律：每批**独立可验证**（四套 reactor 全绿 + 依赖纪律仍是 Jackson / RE2J / JDK）；
+> 不把两类风险（数据形态 + 状态机）压在同一批；方言优先——**加 kind 只加一格，不动已有格子**。
+
+### T29.0 跨族前置四笔（行为零变化，先做）
+
+- [x] **T29.0.1 `Model` 薄接口（只放 `provider()`）**
+  - 落点：`net.hegq.mos4j.model.Model`（`String provider()`）；`chat.ChatModel extends Model`（缺省实现原样搬上来）；三方言模型 / 装饰器 / `SwitchableChatModel` 的 `provider()` 覆写不变。
+  - 口径：`Describe` / `ModelOption` / 注册表 / 目录统一问「跟谁说话」用一个方法；**不放 `capabilities()`**——chat 的能力位是协议内部概念（§3.18.4），搬上去就等于说「embedding 也支持 STREAMING」。
+  - 守护：`Model` 上只有 `provider()` 一个方法（反射断言，防日后往里塞第二样东西）；`ChatModel` 的 provider 路由（协议 id / 装饰器透传 / 宿主自带报类名）用例不变。
+- [x] **T29.0.2 `ModelRegistry<T>` 键化 + 按 kind 分表**
+  - 落点：`catalog.ModelRegistry<T>` + `Factory<T>`（`T create(Map) throws Exception`）；新增 `catalog.ModelRegistries`（或同名 `ModelCatalogs`）持 `Map<ModelKind, ModelRegistry<?>>`，跨表只能拿 `Model`。
+  - 口径：**不允许**一个大表 `create → Object`（编译期安全全丢，调用方全靠强转）；`ChatModels.standardRegistry()` 返回 `ModelRegistry<ChatModel>`（源码兼容消费方）。
+  - 破坏性：泛型化是源码级改动（`agent` / `sdk.Mos4j` / starter / `examples/model` 少量改写）；`ModelRegistry.create` 签名不变。
+  - 守护：未知名字 fail-closed（沿用）+ 跨 kind 名字冲突不互相污染 + `names()` 顺序 + 按 kind 取表取不到即 fail-closed。
+- [x] **T29.0.3 `Protocol.defaultModel(ModelKind)`**
+  - 落点：`assembly.Protocol` 的缺省模型名表按 kind 分组（`defaultModel(kind)`；`defaultModel()` 保留 = `defaultModel(CHAT)`）；未支持的组合返回空或抛错（**fail-closed，不猜**）。
+  - 口径：**装配入口按族分文件**（`ChatModels` / `EmbeddingModels` / …），**不做** `Models.of(kind, …)` 全 kind 巨型 `switch`——各族构造参数不同（如 `ofGemini(cfg, requireFinish)`），统一入口只能退化成返回 `Model` 或上泛型体操。跨层在**口径**上统一，不在签名上统一。
+  - 守护：每个「协议 × kind」缺省名的表驱动断言 + 未支持组合 fail-closed 并列出支持项。
+- [x] **T29.0.4 异常与用量跨族复用（真正的统一面）**
+  - 口径：全族统一 `StatusError` / `ModelTimeoutException` / `EmptyResponseException`，共享 `RetryPolicies` 分类器（本就 kind 无关，是现成红利）；**`Usage` 直接复用，不造 `XxxUsage`**（embedding 的 `completionTokens = 0`，`freshInput()` / `cacheHitRatio()` 口径照样成立）。
+  - 口径：各族的 `*Response` 保持自家类型（只共用 `Usage` 与异常）；`EmptyResponseException` 的「空响应」定义按族各自写清（向量维度为 0 ≠ 文本为空白）。
+  - 守护：跨族 `Usage` 口径一致（同一 `UsageJson` 序列化 + `partsSumDelta()` 自检）；各族异常分类落进同一张 `StatusError.statusCodeOf` 表。
+  - **T29.0 验收**：`./mvnw verify` 全绿且**用例数只增不减**；`BoundaryRulesTest` 绿（新增 `Model` 在根级，`chat → 根级` 依赖方向不变）；四套 reactor 基线重记（开工前先跑一遍留底，便于逐批对比）。
+
+### T29.1 embedding / rerank（第 1 批：一次 JSON 同步）
+
+> 为什么先它：形状最简单（同步、无流、无异步），能把「契约 + 方言格 + 目录 + 装配 + 守护范式」
+> 一次跑对；业务侧最常用；后续三批照抄这套骨架。
+
+- [x] **T29.1.1 `model.embedding` 契约**
+  - 落点：`EmbeddingModel`（`EmbeddingResponse embed(EmbeddingRequest request[, CancellationToken])`；不提供流式，不定义 `capabilities()`）；`EmbeddingRequest(List<String> inputs, Integer dimensions, String encodingFormat)`；`EmbeddingResponse(List<float[]> vectors, Usage usage, String model)`。
+  - 口径：**`vectors` 与 `inputs` 顺序一一对应**（不用 `Map`——顺序丢了就是静默错配），构造时校验长度相等；`dimensions` 透传（Matryoshka 不在本地截断）；空 / 空白输入 fail-closed（不发请求、不返回空向量）。
+- [x] **T29.1.2 `model.rerank` 契约**
+  - 落点：`RerankModel`（`rerank(RerankRequest[, ct])`）；`RerankRequest(String query, List<String> documents, Integer topN)`；`RerankResult(int index, double score, String document)` + `RerankResponse(List<RerankResult> results, Usage usage)`。
+  - 口径：结果**必带原始下标**（`index`），降序但可 `topN` 截断——宿主必须能把分数映射回自己那个数组。
+  - **待定决策（开工前拍板）**：rerank 无 OpenAI 官方口径；事实兼容面是 Cohere 风格 `/rerank`（Jina / vLLM / 百炼均兼容）。建议开 `protocol.cohere.rerank` 方言格，其余平台走该方言 + `Config`；**不建议**塞进 `protocol.openai.rerank`。
+- [x] **T29.1.3 方言格与装配**
+  - 落点：`protocol/openai/embedding/`（`OpenAiEmbeddingModel` / `OpenAiEmbeddingConfig` / `OpenAiEmbeddingDtos`）；按需 `protocol/anthropic/embedding/`、`protocol/gemini/embedding/`（**先只做一家真验证，其余按宿主需求排**）；`assembly.EmbeddingModels.of(protocol, ProviderConfig)`。
+  - 口径：连接配置先复用各族自己的 `*Config`（方言级共享层仍按 T27.5 挂账：等第二个 kind 真落地、有两个实例才抽共享面）。
+- [x] **T29.1.4 方言 × kind 支持矩阵（fail-closed）**
+  - 落点：矩阵表（哪家方言支持哪个 kind）进 `docs/contract/API.md`，并在 `assembly` 里落一份可断言的常量；未支持组合（如「Gemini × rerank」）**装配期报错并列出支持矩阵**，而不是运行时 404。
+- [x] **T29.1.5 守护测试**
+  - 出站报文断言（本地假端点）：批量顺序 / `dimensions` / `encodingFormat` / 鉴权头 / 未知字段不丢；维度为 0 的响应 fail-closed；非 2xx → `StatusError`（带状态码，可被 `RetryPolicies` 分类）；rerank 下标映射（乱序返回也能正确对位）；`Usage` 归一口径；矩阵 fail-closed；矩阵表每一格都有用例（表驱动）。
+  - 不出网：全部本地假 HTTP 端点（与现有 L1 场景同一套路）。
+- [x] **T29.1.6 examples**
+  - 新增 `examples/embedding`（E10.10 已约定「真场景随第一个非 chat kind 单独出模块」）：演示批量顺序、维度、rerank 下标映射、失败分类；`examples/pom.xml` 挂模块（八个 → 九个）。
+  - **不演异步 / 产物**（那是 T29.3 的族）；`examples/model` 不动。
+- **T29.1 验收**：默认 reactor 仍恰为六模块；四套 reactor 全绿并重记基线；`ModelRegistry<ChatModel>` 的消费方 0 处遗留；依赖纪律不变。
+
+### T29.0 + T29.1 落地记录（2026-11-30）
+
+**基线**（四套 reactor，均 `0 失败 / 0 错误`）：默认 **1082 / 0 / 0 / 7**（core 20 / model 237 /
+runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、`-Pstarter` **1106**、
+`-Pexamples` **1147**（示例自身 65 条）、`-Pexamples,mcp` **1150**。默认 reactor 仍**恰为六模块**。
+
+**与原计划的三处偏差**（都是「计划落地时形状变了」，不是漏做）：
+
+1. **方言级共享面提前抽了**（T27.5 挂账清掉一半）：计划写「连接配置先复用各族自己的 `*Config`」，
+   但第二个 kind 落地后共享面已经定形——真正共通的只有**鉴权 / 基址 / 超时 / 附加头**四样，
+   **模型名不共通**（同一条连接上 chat 叫 `gpt-4o-mini`、embedding 叫 `text-embedding-3-small`）。
+   于是抽出 `protocol.openai.OpenAiConnection`（模型名不进连接面），`OpenAiConfig` 改为委托它
+   （公开签名不变，源码兼容）。**Cohere 方言不复用它**——两家现在都是 `Bearer` 鉴权是巧合，
+   共用会让「某家改鉴权方式」牵动另一家。
+2. **没有单独的 `OpenAiEmbeddingConfig`**：连接面共用 + 模型名逐实例给，
+   适配器签名是 `OpenAiEmbeddingModel(OpenAiConnection, String model)`。
+   再造一份 `EmbeddingConfig` 只会把连接面抄第二遍。
+3. **`RerankResponse` 的降序改在构造时保证**（原计划写「方言层保证」）：降序是契约的一部分，
+   靠约定维持等于赌每个组装方都记得排；构造时排（同分保持原顺序）后，忘了排也不会错。
+   方言层仍排序（为了能正确截断 `topN`），但那已经是兵底。
+
+**矩阵真源**：`assembly.ModelSupport`（方言 × kind → 支持与否）。
+`Protocol` 枚举仍只收**有 chat 面的方言**（它是 SDK 门面的授权清单）；`cohere` 只有 rerank 面，
+只登记在矩阵里（`RerankModels.of(dialectId, …)` 按字符串方言 id 入口）。
+
+**T29.2（ASR / TTS / 文件解析）尚未开工**：本批只做到 T29.1（一次 JSON 同步那一类），
+二进制进出与异步状态机按原计划分开走，不与本批的风险叠加。
+
+
+### T29.2 ASR / TTS / 文件解析（第 2 批：二进制进出）
+
+> 本批的风险不是协议，是**数据形态**：大二进制不能进请求对象，二进制响应不能靠 JSON 信封。
+
+- [ ] **T29.2.1 `Source`：二进制输入（与 `Artifact` 对偶）**
+  - 落点：`net.hegq.mos4j.model.Source`（sealed：`InMemory(byte[], mediaType)` / `OnPath(Path, mediaType)` / `OnUrl(URI, mediaType)`）。
+  - 口径：**框架不读宿主文件系统**——`OnPath` 只是宿主显式递进来的引用（沙箱与写前观察门在 `mos4j-tool` 上层）；音频 / 视频 / PDF **禁止走 base64 塞进 `ContentPart`**（内存翻倍 + 审计想序列化它）。
+- [ ] **T29.2.2 二进制流与传输层扩展**
+  - 落点：`BinaryStreamEmitter`（`emit(byte[] chunk)`，不复用 `StreamChunk`——它是 `String delta`）；`transport.HttpTransport` 增 `sendBinary` / `sendMultipart`（鉴权头、超时、取消三件事**只在这一层实现一次**）。
+  - 口径：**不引入音频编解码**（不拉 ffmpeg / JNI），只透传字节；采样率与格式由 `Config` 与调用方决定。
+- [ ] **T29.2.3 三族契约**
+  - `SpeechModel.synthesize(SpeechRequest) → Artifact`（TTS：产物一律 `Artifact.InMemory`，落盘归宿主）；`TranscribeModel.transcribe(Source[, ct]) → Transcript(String text, Usage usage, List<Segment> segments)`（ASR）；`FileModel.parse(Source) → ParsedDocument(List<Block> blocks, Usage)`（文件解析）。
+  - 口径：TTS 的 SSE 音频块（`audio.delta` 那类）走 `BinaryStreamEmitter`；文件解析若为异步（部分厂商）**不在本批**（等 T29.3 的 `TaskPoller`）。
+- [ ] **T29.2.4 守护测试**：multipart 报文断言（边界 / 头 / 文件名 / `Content-Type`）；二进制响应体直通（非 JSON 信封）；中途取消（`CancellationToken` 中断在途上传 / 下载）；`Source` 三形态各自路径；大对象不进日志（长度 + 类型，不回显字节）；空输入 fail-closed。
+- [ ] **T29.2.5 examples**：`examples/speech`（TTS 出 `Artifact` + 宿主落盘演示；ASR 用本地假端点回放）。
+
+### T29.3 图像 / 视频（第 3 批：异步任务）
+
+> 本批是**状态机**风险：第一个真 `TaskPoller` 实现，且「产物落在哪、谁清理」必须由宿主决定。
+
+- [ ] **T29.3.1 契约**：`ImageModel.submit(ImageRequest[, ct]) → TaskHandle`、`VideoModel.submit(VideoRequest[, ct]) → TaskHandle`；轮询用现有 `TaskPoller`（口径不变：只「刷新一次」，退避与超时归宿主）。
+- [ ] **T29.3.2 进度不破签名**：`TaskPoller` 增缺省方法 `default TaskUpdate refreshDetailed(TaskHandle handle) { return TaskUpdate.of(refresh(handle)); }`（`TaskUpdate(TaskHandle handle, Integer progressPercent)`）；`TaskHandle` / `TaskStatus` **不改**。
+- [ ] **T29.3.3 可选轮询工具（不夺权）**：`TaskWatcher.poll(poller, handle, PollingPolicy, CancellationToken)`——把「退避 / 总超时 / `UNKNOWN` 不算终态 / 终态必带原因」四条每家都会重写一遍的逻辑收成工具；**默认不装**，宿主显式调用。
+- [ ] **T29.3.4 产物落盘策略（本批最关键的决策）**：`ArtifactSink` SPI（宿主提供 `Artifact store(Artifact)` → 返回 `Artifact.OnDisk`）；框架只产 `InMemory`，**不替宿主写盘**（沿用 T25.3 口径⑦）。不做 SPI 的代价已在 E10.10 付过：示例只能编假 PNG。
+- [ ] **T29.3.5 取消**：长时任务要能放弃——`CancellationToken` 触发时既停本地轮询，也尽力取消远端任务；取消后不得把任务报成 `FAILED`（`CANCELED` ≠ 失败）。
+- [ ] **T29.3.6 守护测试**：状态机（`UNKNOWN` 不算终态 / 终态必带原因 / 成功不带原因）；轮询耗尽与总超时；取消不误判为失败；产物形态（内存 vs 落盘）；落盘策略被调用且返回值被采用；进度缺省（不实现 `refreshDetailed` 时进度为 null 而非 0）。
+- [ ] **T29.3.7 examples**：`examples/image`（真异步流程 + 宿主 `ArtifactSink` 落盘到 `target/`；**不再编造 PNG**）。
+
+### T29.4 Realtime（第 4 批：建议暂缓）
+
+- [ ] **T29.4.1 先写「不做」的边界**：`Realtime` 独立传输（WebSocket），**不**塞进 chat 的 `Request`/`Response`（它没有「一次请求一次响应」的形状）；显式声明不参与重试与缓存。
+- [ ] **T29.4.2 触发条件**：出现真实宿主需求才开工（半成品会以「偶发无响应」的形式长在宿主里）。最小面草案：`sendAudio(bytes)` / `onTextDelta` / `onAudioDelta` / `close`，双向流的背压与音频缓冲策略归宿主。
+
+### T29 全局不做
+
+- **自动 kind 探测**（靠模型 ID 猜是 chat 还是 embedding）——猜错就是把文本送进图像接口；kind 一律由宿主显式给出。
+- **`AnyModel` + `Object result` 的统一接口**——类型安全没了，所有调用方都是强转。
+- **在非 chat 族上自动装装饰器**（缓存 / 降级 / 超时）——序列化 key、能力并集、语义都不同，必须显式。
+- **方言 × kind 全组合开适配器**——需要哪格开哪格，其余 fail-closed 并列出矩阵。
+- **音频 / 视频编解码依赖**（ffmpeg / JNI）；**不读宿主文件系统**（一切外部路径由宿主显式递入）。
+- **跨语言对拍**（B25）仍归人做，不在本批。
+
+### T29 验收口径（每批都要重记）
+
+- 四套 reactor 全绿：默认 / `-Pstarter` / `-Pexamples` / `-Pexamples,mcp`，用例数只增不减，基线数字逐批写回本节与 CHANGELOG。
+- 默认 reactor 仍**恰为六个模块**（新增示例只在 `-Pexamples` 里出现）。
+- 依赖纪律不变：SDK 运行时仍只有 Jackson / RE2J / JDK（MCP 的例外范围不扩大）。
+- 文档：`docs/contract/API.md` 新增对应小节（契约 + 方言格 + 矩阵 + 分层口径）、`CHANGELOG.md` 新节、各示例 README、`docs/release.md` 基线。

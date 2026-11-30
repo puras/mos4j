@@ -250,7 +250,7 @@ public final class ModelExample {
      * @throws Exception 装配失败
      */
     public static ChatModel assemble(String protocol, String question) throws Exception {
-        ModelRegistry registry = ModelSurface.registry();
+        ModelRegistry<ChatModel> registry = ModelSurface.registry();
         if (!registry.contains(safeLower(protocol))) {
             throw new IllegalStateException("mos4j-example: 未支持的协议 " + protocol
                     + "（已注册: " + registry.names() + "）");

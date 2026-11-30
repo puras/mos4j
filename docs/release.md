@@ -49,9 +49,9 @@ MAVEN_USER_HOME=$PWD/.m2repo ./mvnw -Dmaven.repo.local=.m2repo -B -am \
 # 4) 冻结清单：81 条 / 72 名 / 名字集合摘要 ee43c9dd…（由 FieldNameContractTest 守）
 ```
 
-**当前基线**（2026-11-19 模型族扩展与 model 示例改造后实跑）：默认 reactor **980 通过 / 0 失败 / 0 错误 / 7 跳过**（116 个测试类）；
-`-Pstarter` **1004 / 7**；`-Pexamples` **1041 / 7**；`-Pexamples,mcp` **1044 / 7**。
-（MCP 接入已并入 `mos4j-tool`，进入默认 reactor；examples 自身分别为 61 与 64 条。）
+**当前基线**（2026-11-30 模型族扩展第 2 批——`Model` 薄接口 + 嵌入 / 重排序——后实跑）：默认 reactor **1082 通过 / 0 失败 / 0 错误 / 7 跳过**（六模块）；
+`-Pstarter` **1106 / 7**；`-Pexamples` **1147 / 7**；`-Pexamples,mcp` **1150 / 7**。
+（MCP 接入已并入 `mos4j-tool`，进入默认 reactor；examples 自身分别为 65 与 68 条。）
 
 ## 4. 还缺什么（发布配置的缺口，需要人拍板）
 
