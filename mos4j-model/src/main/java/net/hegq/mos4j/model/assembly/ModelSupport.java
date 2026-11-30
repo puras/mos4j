@@ -143,6 +143,9 @@ public final class ModelSupport {
         // 只有 rerank 面的方言：不进 Protocol（门面是「按协议装 chat 模型」），
         // 但矩阵里必须有一格，否则 Cohere 风格的宿主需求无处登记。
         matrix.put(COHERE, Set.of(ModelKind.RERANK));
+        // 百炼原生方言：只有异步生成面（图像 / 视频）进了真实适配器，
+        // chat 走百炼的 OpenAI 兼容模式（那是 openai 方言，不是这个）。
+        matrix.put(DASHSCOPE, Set.of(ModelKind.IMAGE, ModelKind.VIDEO));
         // Azure 文档智能：只有版面解析面（页 / 行 / 表格）进了真实适配器。
         matrix.put(AZURE_DOC, Set.of(ModelKind.FILE));
         return java.util.Collections.unmodifiableMap(matrix);

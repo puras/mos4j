@@ -35,6 +35,7 @@
     <module>model</module>
     <module>embedding</module>
     <module>speech</module>
+    <module>media</module>
     <module>chat</module>
     <module>agents</module>
     <module>skills</module>

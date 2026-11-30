@@ -93,6 +93,13 @@ public sealed interface Artifact permits Artifact.InMemory, Artifact.OnDisk {
             return 31 * (31 * Arrays.hashCode(content) + mediaType.hashCode())
                     + Objects.hashCode(fileName);
         }
+
+        /** 字节不进日志：只报媒体类型、文件名与长度。 */
+        @Override
+        public String toString() {
+            return "Artifact.InMemory[mediaType=" + mediaType + ", fileName=" + fileName
+                    + ", size=" + content.length + "]";
+        }
     }
 
     /**

@@ -26,6 +26,7 @@ class ModelSupportTest {
             "anthropic", Set.of(ModelKind.CHAT),
             "gemini", Set.of(ModelKind.CHAT),
             "cohere", Set.of(ModelKind.RERANK),
+            "dashscope", Set.of(ModelKind.IMAGE, ModelKind.VIDEO),
             "azure-doc", Set.of(ModelKind.FILE));
 
     @Test
@@ -52,12 +53,14 @@ class ModelSupportTest {
     }
 
     @Test
-    @DisplayName("kind → 方言：rerank 只有 Cohere 风格一家")
+    @DisplayName("kind → 方言：rerank 只有 Cohere 风格一家，图像 / 视频目前只有百炼原生")
     void dialectsByKind() {
         assertEquals(Set.of("cohere"), ModelSupport.dialects(ModelKind.RERANK));
         assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.EMBEDDING));
         assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.SPEECH));
         assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.ASR));
+        assertEquals(Set.of("dashscope"), ModelSupport.dialects(ModelKind.IMAGE));
+        assertEquals(Set.of("dashscope"), ModelSupport.dialects(ModelKind.VIDEO));
         assertEquals(Set.of("azure-doc"), ModelSupport.dialects(ModelKind.FILE));
         assertEquals(Set.of("openai", "anthropic", "gemini"), ModelSupport.dialects(ModelKind.CHAT));
     }
@@ -105,6 +108,8 @@ class ModelSupportTest {
         ModelSupport.require("openai", ModelKind.EMBEDDING);
         ModelSupport.require("cohere", ModelKind.RERANK);
         ModelSupport.require("openai", ModelKind.CHAT);
+        ModelSupport.require("dashscope", ModelKind.IMAGE);
+        ModelSupport.require("dashscope", ModelKind.VIDEO);
     }
 
     @Test

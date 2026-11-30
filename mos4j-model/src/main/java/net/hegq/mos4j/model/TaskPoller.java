@@ -20,4 +20,18 @@ public interface TaskPoller {
      * @return 刷新后的句柄（状态可能没变）
      */
     TaskHandle refresh(TaskHandle handle);
+
+    /**
+     * 刷新一次任务状态（带进度）。
+     *
+     * <p><b>默认实现不破坏已有方言</b>：进度是可选信息，没实现的一方就交出
+     * {@code null}（「不知道」），而不是 {@code 0}（「刚开始」）——
+     * 两者的区别在进度条上很显眼，在日志里更显眼。
+     *
+     * @param handle 当前句柄（至少要有任务号）
+     * @return 刷新后的句柄 + 进度（进度可空）
+     */
+    default TaskUpdate refreshDetailed(TaskHandle handle) {
+        return TaskUpdate.of(refresh(handle));
+    }
 }
