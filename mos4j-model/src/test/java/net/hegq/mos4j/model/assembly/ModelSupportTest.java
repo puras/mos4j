@@ -22,7 +22,8 @@ class ModelSupportTest {
 
     /** 矩阵真源（表驱动：改矩阵先改这里）。 */
     private static final Map<String, Set<ModelKind>> MATRIX = Map.of(
-            "openai", Set.of(ModelKind.CHAT, ModelKind.EMBEDDING, ModelKind.SPEECH, ModelKind.ASR),
+            "openai", Set.of(ModelKind.CHAT, ModelKind.EMBEDDING, ModelKind.SPEECH, ModelKind.ASR,
+                    ModelKind.REALTIME),
             "anthropic", Set.of(ModelKind.CHAT),
             "gemini", Set.of(ModelKind.CHAT),
             "cohere", Set.of(ModelKind.RERANK),
@@ -62,6 +63,7 @@ class ModelSupportTest {
         assertEquals(Set.of("dashscope"), ModelSupport.dialects(ModelKind.IMAGE));
         assertEquals(Set.of("dashscope"), ModelSupport.dialects(ModelKind.VIDEO));
         assertEquals(Set.of("azure-doc"), ModelSupport.dialects(ModelKind.FILE));
+        assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.REALTIME));
         assertEquals(Set.of("openai", "anthropic", "gemini"), ModelSupport.dialects(ModelKind.CHAT));
     }
 
@@ -119,6 +121,7 @@ class ModelSupportTest {
         assertEquals("text-embedding-3-small", Protocol.OPENAI.defaultModel(ModelKind.EMBEDDING));
         assertEquals("tts-1", Protocol.OPENAI.defaultModel(ModelKind.SPEECH));
         assertEquals("whisper-1", Protocol.OPENAI.defaultModel(ModelKind.ASR));
+        assertEquals("gpt-realtime", Protocol.OPENAI.defaultModel(ModelKind.REALTIME));
         assertEquals("claude-sonnet-4-5", Protocol.ANTHROPIC.defaultModel(ModelKind.CHAT));
         assertEquals("gemini-2.0-flash", Protocol.GEMINI.defaultModel(ModelKind.CHAT));
 

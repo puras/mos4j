@@ -565,3 +565,154 @@
   `-Pexamples` **1147**（示例自身 65 条）、`-Pexamples,mcp` **1150**，均为 `0 失败 / 0 错误`；
   默认 reactor 仍**恰为六个模块**。
 
+---
+
+## 未发布 —— 模型族扩展第 3 批：二进制进出——语音合成 / 语音识别 / 文件解析（2026-11-30）
+
+> 动因：嵌入那一族是「一次 JSON 同步」。这一族是**另一种形状**：请求或响应里带**字节**。
+> 风险不在协议，在数据形态——大二进制不能进请求对象，二进制响应不能靠 JSON 信封包一层。
+
+### 新增：公共底座
+
+- **`net.hegq.mos4j.model.Source`**（sealed）：`InMemory(byte[], mediaType)` /
+  `OnPath(Path, mediaType)` / `OnUrl(URI, mediaType)`——与 `Artifact` 对偶的**输入侧**。
+  - **框架不读宿主文件系统**：`OnPath` 只是宿主显式递进来的引用。
+  - **禁走 base64 塞进 `ContentPart`**：内存翻倍，审计日志还会把字节序列化成巨串。
+  - `InMemory` 构造即拷贝；`toString` 只报类型与长度（不进日志）；空内容 fail-closed。
+- **`BinaryStreamEmitter`**：`emit(byte[] chunk)`（不复用 `StreamChunk`——那是 `String delta`）。
+- **`transport.HttpTransport` 增 `sendBinary` / `sendMultipart`** +
+  **`transport.MultipartBody` / `MultipartPart`**：
+  **鉴权头、超时、取消三件事只在这一层实现一次**；文件名清洗（不带路径分隔符与控制字符）。
+- **`transport.HttpResponseBody` 增 `headers`**（响应头：有的协议把轮询地址放在头里），
+  旧的两参构造保留（源码兼容）。
+
+### 新增：三族契约
+
+- **语音合成（`model.speech`）**：`SpeechModel.synthesize(SpeechRequest) → Artifact`、
+  `SpeechRequest(text, voice, format, speed)`。
+  产物一律 `Artifact.InMemory`（**落盘归宿主**）；文本与音色非空；SSE 音频块走 `BinaryStreamEmitter`。
+- **语音识别（`model.asr`）**：`TranscribeModel.transcribe(Source) → Transcript`、
+  `Transcript(text, usage, segments)`、`Segment(startSeconds, endSeconds, text)`。
+  上传走 multipart（**字节原样传**）；服务端不给时间戳就空列表（不编时间戳）。
+- **文件解析（`model.file`）**：**异步**——`FileModel.submit(Source)` /
+  `FileModel.refresh(FileHandle)`、`FileHandle(taskId, status, document, errorMessage)`、
+  `ParsedDocument(blocks, usage)`、`Block(type, text, page)`。
+  - **与原计划不同**：原计划写同步 `parse(Source) → ParsedDocument`；真实的文档解析协议
+    几乎都是「提交 → 排队 → 解析 → 取结果」（大 PDF 要几十秒到几分钟）。做成同步调用，
+    等于在框架里塞一个隐式轮询循环——而「等多久」「查不动了怎么办」是宿主该决定的事。
+    于是只给「提交」与「刷新一次」。
+  - **`FileHandle` 不是 `TaskHandle`**：`TaskHandle` 装的是**二进制产物**，
+    解析结果是**结构化文本**（块 + 页码）——塞进 `Artifact` 就等于拍平成 JSON 字节，
+    恰好丢掉这一族承诺保留的结构。规则与 `TaskHandle` 一致（任务号必有 / 失败必带原因 /
+    成功不带原因）。
+  - 块**保留页码**；服务端没给页码时 `page` 为 `null`（不编页码）；表格另算一块。
+
+### 新增：方言格与装配面
+
+- **`protocol.openai.speech.OpenAiSpeechModel`**（`/audio/speech`，二进制响应体直通，
+  不包 JSON 信封）与 **`protocol.openai.asr.OpenAiTranscribeModel`**（`/audio/transcriptions`）。
+- **`protocol.azure.document.AzureDocumentModel`**：Azure 文档智能方言
+  （`documents:analyze` → `202` + 响应头 `Operation-Location` → 轮询地址）。
+  - **任务号就是轮询地址**（带版本号与结果 id，自己拼地址会在版本升级时错）。
+  - 状态映射不猜：`notStarted/running/succeeded/failed/canceled` 之外的取值一律 `UNKNOWN`。
+  - 密钥打码；框架不读环境变量、不强制密钥。
+- **`assembly.SpeechModels` / `TranscribeModels` / `FileModels`**：按族分文件的装配面。
+- **矩阵新增一格**：`azure-doc` → `FILE`（`ModelSupport` 仍是唯一真源，未支持组合装配期报错）。
+
+### 新增：示例
+
+- **`examples/speech`**：语音与文档示例（合成产物落盘 / 转写上传 / 文件解析的宿主轮询循环）。
+
+### 测试与基线
+
+- 「mos4j-model」新增 `SourceTest` / `SpeechAssemblyTest` / `OpenAiSpeechModelTest` /
+  `OpenAiTranscribeModelTest` / `AzureDocumentModelTest` / `MultipartTest` 等用例；
+- 「mos4j-example-speech」新增 `SpeechExampleTest` 4 条（替身模型，不碰网络）。
+
+---
+
+## 未发布 —— 模型族扩展第 4 批：图像 / 视频的异步任务（2026-11-30）
+
+> 动因：这一族没有「一次请求一次响应」的形状——提交后要等，可能失败，
+> 成功后拿到的是一个**远端产物**。这里同时要定两件事：**状态机**与**产物落在哪**。
+
+### 新增：契约与底座
+
+- **`model.image.ImageModel`** / **`model.video.VideoModel`**：都 `extends Model, TaskPoller`
+  （提交与刷新是同一个对象的两个动作——任务号与查询端点同源）。
+  `ImageRequest(prompt, size)` / `VideoRequest(prompt, size, durationSeconds)`。
+- **`TaskUpdate(handle, progressPercent)`** + **`TaskPoller.refreshDetailed`**（缺省方法）：
+  **没取得进度就是 `null`**——用 `0` 冒充「刚开始」会把「服务端没报进度」说成「0% 完成」。
+  `TaskHandle` / `TaskStatus` **不改**。
+- **`TaskWatcher.poll(poller, handle, policy, token)`** + **`PollingPolicy`**：
+  把「退避 / 总超时 / `UNKNOWN` 不算终态 / 终态必带原因」四条每家都会重写一遍的逻辑收成工具。
+  - **默认不装**：宿主显式调用才用（框架不替宿主决定「等多久」）。
+  - **总超时抛 `ModelTimeoutException`**（不是返回 `FAILED` 句柄）：
+    「没等到」与「服务端说失败了」是两件事。
+  - **取消抛 `CancellationException`**：取消后不得把任务报成 `FAILED`（`CANCELED` ≠ 失败）。
+- **`ArtifactSink` SPI**：`Artifact store(Artifact)` → 返回 `Artifact.OnDisk`。
+  - **框架只产 `Artifact.InMemory`**（含远端下载的字节），**不替宿主写盘**。
+  - **框架不替宿主下载 URL**：落盘由宿主的 sink 决定何时下载、下载到哪。
+
+### 新增：方言格与装配面
+
+- **`protocol.dashscope.image.DashScopeImageModel`** / **`protocol.dashscope.video.DashScopeVideoModel`**：
+  百炼原生方言（**独立连接面**，不复用 OpenAI 兼容模式）。
+  - 端点：`/services/aigc/text2image/image-synthesis`、
+    `/services/aigc/video-generation/video-synthesis`、查询 `/tasks/{task_id}`。
+  - 缺省模型名：图像 `wan2.2-t2i-plus`、视频 `wan2.6-t2v`。
+  - 状态映射、失败原因（服务端没给就说「服务端未给原因」）、产物 URL 下载、
+    媒体类型识别、HTTP 状态码穿透。
+- **`assembly.ImageModels` / `assembly.VideoModels`**：装配面（矩阵新增 `dashscope` → `IMAGE` / `VIDEO`）。
+
+### 新增：示例
+
+- **`examples/media`**：图像与视频示例（提交 → 等 → 宿主 sink 落盘；**不再编造 PNG**）。
+
+### 测试与基线
+
+- 「mos4j-model」新增 `TaskWatcherTest` / `ImageVideoAssemblyTest` / 百炼适配器用例等；
+- 「mos4j-example-media」新增 `MediaExampleTest` 5 条（替身模型，不碰网络）。
+
+---
+
+## 未发布 —— 模型族扩展第 5 批：Realtime 双向交互（2026-11-30）
+
+> 动因：Realtime 没有「一次请求一次响应」的形状——它是一条**常开的双向通道**。
+> 塞进 chat 的 `Request`/`Response` 会同时破坏重试语义与缓存语义，所以它是**独立传输面**。
+
+### 新增：契约与传输面
+
+- **`model.realtime`**：`RealtimeModel.open(RealtimeOptions, ct)` → `RealtimeSession`
+  （`send` / `receive(timeout)` / `isOpen` / `close`）、`RealtimeOptions`
+  （`model` / `voice` / `instructions` / `inputFormat` / `outputFormat`）、`AudioFormat`。
+  - **显式声明不参与重试与缓存**：Realtime 会话**不装**重试 / 降级 / 超时装饰器
+    （重发一半的对话比失败更糟）。
+  - **`receive(timeout)` 返回 `null` 表示超时**（不是抛异常）：超时是正常情况。
+- **事件与帧分层**：`RealtimeEvent`（`TextInput` / `AudioInput` / `TextOutput` / `AudioOutput` /
+  `Failure` / `Closed` / `Raw`）是语义事实；`RealtimeFrame`（文本帧 / 二进制帧）是传输事实。
+  - **未知事件不丢**：`RealtimeEvent.Raw` 原样保留 JSON。
+  - **音频增量不打印**：`toString` 只报字节数。
+- **`RealtimeTransport` SPI** + **`JdkWebSocketTransport`**（JDK 客户端，零第三方依赖）：
+  宿主有自己的长连接池 / 代理 / 鉴权网关时，换实现即可，语义层不动。
+- **`protocol.openai.realtime.OpenAiRealtimeModel`**：OpenAI Realtime 方言
+  （`wss://api.openai.com/v1/realtime?model=…`，缺省模型 `gpt-realtime`）。
+  - 连上先发 `session.update`（会话配置由宿主给）。
+  - 文本 / base64 音频输入；服务端音频 / 转写 / 错误翻译成事件；
+    **不认识的服务端事件原样透传**成 `Raw`。
+
+### 新增：示例
+
+- **`examples/realtime`**：实时双向示例（宿主自带**回环传输**跑用例，不碰网络；
+  演示传输 SPI 可替换）。
+
+### 测试与基线
+
+- 「mos4j-model」新增 Realtime 契约 / 适配器用例；测试基座新增**手写 WebSocket 假服务端**
+  （真实握手、掩码、分片——JDK 只有客户端，不引第三方库）；
+- 「mos4j-example-realtime」新增 `RealtimeExampleTest` 5 条（回环传输，不碰网络）；
+- 四套 reactor 复跑（2026-11-30）：默认 **1169 / 0 / 0 / 7**（core 20 / model **324** /
+  runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、`-Pstarter` **1193**、
+  `-Pexamples` **1248**（示例自身 **79** 条）、`-Pexamples,mcp` **1251**，
+  均为 `0 失败 / 0 错误`；默认 reactor 仍**恰为六个模块**。
+

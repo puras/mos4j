@@ -1581,6 +1581,9 @@ public record RerankResponse(List<RerankResult> results, Usage usage);
 
 #### 3.23.5 方言格与支持矩阵（装配期 fail-closed）
 
+> 下表是 **T29.1 落地当时**的矩阵；后续批次又开了几格，**当前真源见 §3.24.6 / §3.25.5 / §3.26.4**
+> （以及 `assembly.ModelSupport` 本身——它是唯一真源）。
+
 | 方言 | chat | 嵌入 | 重排序 |
 |---|---|---|---|
 | `openai` | ✅ | ✅（`/embeddings`） | — |
@@ -1647,6 +1650,316 @@ public final class RerankModels {
 - 「mos4j-example-embedding」新增 `EmbeddingExampleTest` 4 条；
 - 四套 reactor 复跑（2026-11-30）：默认 **1082 / 0 / 0 / 7**、`-Pstarter` **1106**、
   `-Pexamples` **1147**、`-Pexamples,mcp` **1150**，均为 `0 失败 / 0 错误`。
+
+### 3.24 模型族扩展第 3 批：二进制进出——语音合成 / 语音识别 / 文件解析（2026-11-30 已落地）
+
+> **动因**：第一族非 chat 契约（嵌入）是「一次 JSON 同步」。这一族是**另一种形状**：
+> 请求或响应里带**字节**。风险不在协议，在数据形态——大二进制不能进请求对象，
+> 二进制响应不能靠 JSON 信封包一层，文件名与内容类型不能被框架随手改写。
+
+#### 3.24.1 `Source`：二进制输入（与 `Artifact` 对偶）
+
+```java
+public sealed interface Source permits Source.InMemory, Source.OnPath, Source.OnUrl {
+    String mediaType();
+    byte[] readAll();
+
+    record InMemory(byte[] content, String mediaType) implements Source { }
+    record OnPath(Path path, String mediaType) implements Source { }
+    record OnUrl(URI url, String mediaType) implements Source { }
+}
+```
+
+- **不读宿主文件系统**：`OnPath` 只是宿主显式递进来的引用（读不读、读多少由宿主定）；
+  `readAll()` 是宿主点了才读。
+- **禁走 base64 塞进 `ContentPart`**：内存翻倍，且审计日志会把字节序列化成巨串。
+- **`InMemory` 构造即拷贝**（防御性）：外部数组后来被改，产物不受影响。
+- **`toString` 只报类型与长度**，不报字节（不进日志）。
+- **空内容 fail-closed**：`InMemory` 不接受空数组（空文件是宿主自己的业务判断）。
+
+#### 3.24.2 二进制流与传输层扩展
+
+```java
+@FunctionalInterface
+public interface BinaryStreamEmitter {   // 不复用 StreamChunk——那是 String delta
+    void emit(byte[] chunk);
+}
+```
+
+`transport.HttpTransport` 增 `sendBinary` / `sendMultipart`：
+**鉴权头、超时、取消三件事只在这一层实现一次**；`transport.MultipartBody` /
+`MultipartPart` 负责拼 multipart（文件名清洗、`Content-Type`、边界）。
+
+- **不引入音频编解码**（不拉 ffmpeg / JNI）：只透传字节；采样率与格式由请求与宿主决定。
+- **文件名清洗**：`multipart` 的 `filename` 不带路径分隔符与控制字符（不照搬宿主给的路径）。
+- **二进制响应体直通**：TTS 的响应体就是音频字节，不包 JSON 信封。
+
+#### 3.24.3 语音合成族（`model.speech`）
+
+```java
+public interface SpeechModel extends Model {
+    Artifact synthesize(SpeechRequest request, CancellationToken cancellation);
+    default Artifact synthesize(SpeechRequest request);
+}
+public record SpeechRequest(String text, String voice, String format, Double speed) { }
+```
+
+- **产物一律 `Artifact.InMemory`**：落盘归宿主（`ArtifactSink` 或自己写）。
+- **文本与音色非空**（构造即校验）；`format` / `speed` 可空（可空 = 服务端缺省）。
+- **SSE 音频块**（`audio.delta` 那类）走 `BinaryStreamEmitter`，不拼成一个大字符串。
+
+#### 3.24.4 语音识别族（`model.asr`）
+
+```java
+public interface TranscribeModel extends Model {
+    Transcript transcribe(Source source, CancellationToken cancellation);
+    default Transcript transcribe(Source source);
+}
+public record Transcript(String text, Usage usage, List<Segment> segments) { }
+public record Segment(double startSeconds, double endSeconds, String text) { }
+```
+
+- **上传走 multipart**：字节原样传输（不 base64、不转字符串）。
+- **分段可空**：服务端不给时间戳时 `segments` 为空列表（不编时间戳）。
+- **用量复用 `Usage`**：音频时长与 token 是两个口径，本族只报服务端给的 token。
+
+#### 3.24.5 文件解析族（`model.file`）：**异步**（与原计划不同，见下）
+
+```java
+public interface FileModel extends Model {
+    FileHandle submit(Source source, CancellationToken cancellation);
+    FileHandle refresh(FileHandle handle, CancellationToken cancellation);
+}
+public record FileHandle(String taskId, TaskStatus status, ParsedDocument document,
+                         String errorMessage) { }
+public record ParsedDocument(List<Block> blocks, Usage usage) { }
+public record Block(String type, String text, Integer page) { }
+```
+
+- **为什么改成异步**（原计划写的是同步 `parse(Source) → ParsedDocument`）：
+  真实的文档解析协议几乎都是「提交 → 排队 → 解析 → 取结果」（大 PDF 要几十秒到几分钟）。
+  把它伪装成一次同步调用，宿主就得接受一个**隐式轮询循环**——而「等多久」「查不动了怎么办」
+  恰恰是宿主该决定的事。所以本族只给两件事：**提交**与**刷新一次**。
+- **`FileHandle` 为什么不是 `TaskHandle`**：`TaskHandle` 装的是**二进制产物**（`Artifact`），
+  而解析结果是**结构化文本**（块 + 页码）。把解析结果塞进 `Artifact` 就等于把它拍平成 JSON 字节，
+  恰好丢掉了这一族承诺保留的结构。所以另立一个同形的句柄（规则与 `TaskHandle` 一致：
+  任务号必有 / 失败必带原因 / 成功不带原因）。
+- **块保留页码**：`Block(type, text, page)`；服务端没给页码时 `page` 为 `null`（不编页码）。
+- **表格另算一块**（`type = "table"`），内容渲染成制表符分隔的文本（宿主要 markdown 自己转）。
+
+**首个真实方言：Azure 文档智能（`azure-doc`）**
+
+```java
+public record AzureDocumentConnection(String subscriptionKey, String endpoint,
+                                      String apiVersion, String modelId) { }
+// 缺省：api-version=2024-11-30、model=prebuilt-layout
+```
+
+- 提交：`POST {endpoint}/documentintelligence/documentModels/{modelId}:analyze?api-version=…`
+  → `202` + **响应头 `Operation-Location`**（轮询地址就在头里）。
+- 查询：`GET {Operation-Location}` → `{"status":"succeeded","analyzeResult":{…}}`。
+- **任务号就是轮询地址**：它带版本号与结果 id，自己拼地址会在版本升级时错；
+  它对宿主是不透明标识。
+- **状态映射不猜**：`notStarted→PENDING`、`running→RUNNING`、`succeeded→SUCCEEDED`、
+  `failed→FAILED`、`canceled→CANCELED`；**其余取值一律 `UNKNOWN`**（不是终态）。
+- **密钥打码**：`toString()` 只说「已设置」；框架不读环境变量、不强制密钥。
+
+#### 3.24.6 装配面与方言格
+
+```java
+public final class SpeechModels {
+    public static SpeechModel of(Protocol protocol, ProviderConfig config);
+    public static OpenAiSpeechModel ofOpenAI(ProviderConfig config);
+    public static ModelRegistry<SpeechModel> standardRegistry();
+}
+public final class TranscribeModels { /* 同形 */ }
+public final class FileModels {
+    public static FileModel of(String dialectId, ProviderConfig config);   // azure-doc
+    public static ModelRegistry<FileModel> standardRegistry();
+}
+```
+
+**当前矩阵（T29.2 – T29.4 全部落地后；真源是 `assembly.ModelSupport`）**：
+
+| 方言 | chat | 嵌入 | 重排序 | 语音合成 | 语音识别 | 图像 | 视频 | 文件解析 | 实时 |
+|---|---|---|---|---|---|---|---|---|---|
+| `openai` | ✅ | ✅ | — | ✅ | ✅ | — | — | — | ✅ |
+| `anthropic` | ✅ | — | — | — | — | — | — | — | — |
+| `gemini` | ✅ | — | — | — | — | — | — | — | — |
+| `cohere` | — | — | ✅ | — | — | — | — | — | — |
+| `dashscope` | — | — | — | — | — | ✅ | ✅ | — | — |
+| `azure-doc` | — | — | — | — | — | — | — | ✅ | — |
+
+#### 3.24.7 验证
+
+- 「mos4j-model」新增 `SourceTest` / `SpeechAssemblyTest` / `OpenAiSpeechModelTest` /
+  `OpenAiTranscribeModelTest` / `AzureDocumentModelTest` / `MultipartTest` 等用例；
+- 守护点：multipart 边界与文件名清洗、二进制响应体直通、中途取消、`Source` 三形态各自路径、
+  大对象不进日志、空输入 fail-closed、`Operation-Location` 缺失即当场报错（不给查不了的句柄）、
+  未知状态落到 `UNKNOWN`。
+
+### 3.25 模型族扩展第 4 批：图像 / 视频的异步任务（2026-11-30 已落地）
+
+> **动因**：这一族没有「一次请求一次响应」的形状——提交后要等，可能失败，
+> 成功后拿到的是一个**远端产物**。这里同时要定两件事：**状态机**与**产物落在哪**。
+
+#### 3.25.1 契约
+
+```java
+public interface ImageModel extends Model, TaskPoller {
+    TaskHandle submit(ImageRequest request, CancellationToken cancellation);
+}
+public record ImageRequest(String prompt, String size) { }
+
+public interface VideoModel extends Model, TaskPoller {
+    TaskHandle submit(VideoRequest request, CancellationToken cancellation);
+}
+public record VideoRequest(String prompt, String size, Integer durationSeconds) { }
+```
+
+- **`ImageModel` / `VideoModel` 直接 `extends TaskPoller`**：提交与刷新是同一个对象的两个动作
+  （任务号与查询端点同源）。轮询**仍只「刷新一次」**——退避与总超时归宿主。
+- **不提供流式**：图像 / 视频产物是整块的。
+
+#### 3.25.2 进度不破签名
+
+```java
+public record TaskUpdate(TaskHandle handle, Integer progressPercent) { }   // 进度可为 null
+
+public interface TaskPoller {
+    TaskHandle refresh(TaskHandle handle);
+    default TaskUpdate refreshDetailed(TaskHandle handle) { return TaskUpdate.of(refresh(handle)); }
+}
+```
+
+- **没取得进度就是 `null`**：用 `0` 冒充「刚开始」会把「服务端没报进度」说成「0% 完成」。
+- `TaskHandle` / `TaskStatus` **不改**（进度是可选的补充信息，不是状态的一部分）。
+
+#### 3.25.3 可选轮询工具（不夺权）
+
+```java
+public final class TaskWatcher {
+    public static TaskHandle poll(TaskPoller poller, TaskHandle handle,
+                                  PollingPolicy policy, CancellationToken token);
+}
+public record PollingPolicy(Duration initialInterval, Duration maxInterval,
+                             Double backoff, Duration overallTimeout) { }
+```
+
+- **默认不装**：宿主显式调用才用。框架不替宿主决定「等多久」。
+- **`UNKNOWN` 不算终态**：不认识的状态会继续等（猜成失败或成功都是撒谎）。
+- **总超时抛 `ModelTimeoutException`**（带毫秒数），不是返回一个 `FAILED` 句柄——
+  「没等到」与「服务端说失败了」是两件事。
+- **取消抛 `CancellationException`**：取消后不得把任务报成 `FAILED`（`CANCELED` ≠ 失败）。
+
+#### 3.25.4 产物落盘策略（本批最关键的决策）
+
+```java
+@FunctionalInterface
+public interface ArtifactSink {
+    Artifact store(Artifact artifact);   // 返回 OnDisk（宿主决定路径与命名）
+}
+```
+
+- **框架只产 `Artifact.InMemory`**（含远端下载的字节）；**不替宿主写盘**（沿用 T25.3 口径⑦）。
+- **框架不替宿主下载 URL**：需要落盘时，宿主用 sink 决定何时下载、下载到哪。
+  （百炼适配器提供「下载产物 URL → 内存产物」的动作，落盘仍由宿主执行。）
+- 不做 SPI 的代价已在 E10.10 付过：示例只能编假 PNG。
+
+#### 3.25.5 方言格：百炼原生（`dashscope`）
+
+```java
+public final class DashScopeImageModel implements ImageModel { }
+public final class DashScopeVideoModel implements VideoModel { }
+```
+
+- **独立连接面**（不复用 OpenAI 兼容模式）：端点与鉴权都不同
+  （`https://dashscope.aliyuncs.com/api/v1`，`/services/aigc/text2image/image-synthesis`、
+  `/services/aigc/video-generation/video-synthesis`、`/tasks/{task_id}`）。
+- **缺省模型名**：图像 `wan2.2-t2i-plus`、视频 `wan2.6-t2v`。
+- **状态映射**：`PENDING / RUNNING / SUCCEEDED / FAILED / CANCELED / UNKNOWN`；
+  失败原因取服务端给的字段，**没有就说「服务端未给原因」**（不编）。
+- **HTTP 状态码穿透**成 `StatusError`（带状态码，供 `RetryPolicies` 分类）。
+
+#### 3.25.6 验证
+
+- 守护点：`UNKNOWN` 不算终态 / 终态必带原因 / 成功不带原因；轮询耗尽与总超时；
+  取消不误判为失败；产物形态（内存 vs 落盘）；**落盘策略被调用且返回值被采用**；
+  进度缺省为 `null` 而非 `0`；百炼状态映射与产物下载的报文断言（本地假端点，不出网）。
+
+### 3.26 模型族扩展第 5 批：Realtime 双向交互（2026-11-30 已落地）
+
+> **动因**：Realtime 没有「一次请求一次响应」的形状——它是一条**常开的双向通道**。
+> 把它塞进 chat 的 `Request`/`Response` 会同时破坏两件事：重试语义（重发一半的会话？）
+> 与缓存语义（缓存一段会话？）。所以它是**独立传输面**。
+
+#### 3.26.1 契约
+
+```java
+public interface RealtimeModel extends Model {
+    RealtimeSession open(RealtimeOptions options, CancellationToken token) throws IOException;
+}
+public interface RealtimeSession extends AutoCloseable {
+    void send(RealtimeEvent event) throws IOException;
+    RealtimeEvent receive(Duration timeout) throws IOException;
+    boolean isOpen();
+    @Override void close();
+}
+public record RealtimeOptions(String model, String voice, String instructions,
+                              AudioFormat inputFormat, AudioFormat outputFormat) { }
+public record AudioFormat(int sampleRate, int channels, int bitsPerSample) { }
+```
+
+- **显式声明不参与重试与缓存**：Realtime 会话**不装**重试 / 降级 / 超时装饰器
+  （重发一半的对话比失败更糟）。
+- **`receive(timeout)` 返回 `null` 表示超时**（不是抛异常）：超时是正常情况，宿主常在循环里等。
+- **背压与缓冲策略归宿主**：框架不排队音频块（`send` 之后由传输层尽力而为）。
+
+#### 3.26.2 事件与帧：两件事
+
+```java
+public sealed interface RealtimeEvent permits TextInput, AudioInput, TextOutput,
+        AudioOutput, Failure, Closed, Raw { }
+// Raw(String json) —— 不认识的事件原样透传，不擅自解释
+public sealed interface RealtimeFrame permits ... { }   // 传输事实（文本帧 / 二进制帧 / ping…）
+```
+
+- **帧是传输事实，事件是语义事实**：分帧、掩码、ping/pong 属于传输层；
+  「服务端说了什么」属于事件层。两者不混。
+- **未知事件不丢**：`RealtimeEvent.Raw` 原样保留 JSON（丢事件 = 静默丢信息）。
+- **音频增量不打印**：`AudioInput` / `AudioOutput` 的 `toString` 只报字节数（不报字节）。
+
+#### 3.26.3 传输 SPI（宿主可替换）
+
+```java
+public interface RealtimeTransport {
+    RealtimeConnection connect(URI endpoint, Map<String, String> headers,
+                                Duration timeout, CancellationToken token) throws IOException;
+}
+public final class JdkWebSocketTransport implements RealtimeTransport { }   // JDK 客户端，缺省实现
+```
+
+- **传输 SPI 可由宿主替换**：宿主有自己的长连接池 / 代理 / 鉴权网关时，换实现即可，
+  语义层不动。
+- **只用 JDK**：不引第三方 WebSocket 库（依赖纪律）。
+
+#### 3.26.4 方言格：OpenAI Realtime
+
+```java
+public final class OpenAiRealtimeModel implements RealtimeModel { }
+// 缺省：wss://api.openai.com/v1/realtime?model=gpt-realtime
+```
+
+- **`session.update` 在连上后先发**（把 `RealtimeOptions` 变成服务端的会话配置）。
+- **文本 / base64 音频输入**都覆盖（`input_text` / `input_audio`）。
+- **服务端音频 / 转写 / 错误**翻译成 `AudioOutput` / `TextOutput` / `Failure`；
+  **不认识的事件原样透传**成 `Raw`。
+
+#### 3.26.5 验证
+
+- 守护点：**手写 WebSocket 假服务端**（真实握手、掩码、分片——JDK 只有客户端），
+  不用第三方库；`session.update` 的报文断言；文本 / 音频双向；未知事件透传；
+  关闭与错误路径；超时返回 `null`。
 
 ---
 

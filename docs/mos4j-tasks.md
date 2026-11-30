@@ -981,34 +981,86 @@ runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、`-Pstarter` **
 
 > 本批的风险不是协议，是**数据形态**：大二进制不能进请求对象，二进制响应不能靠 JSON 信封。
 
-- [ ] **T29.2.1 `Source`：二进制输入（与 `Artifact` 对偶）**
+- [x] **T29.2.1 `Source`：二进制输入（与 `Artifact` 对偶）**
   - 落点：`net.hegq.mos4j.model.Source`（sealed：`InMemory(byte[], mediaType)` / `OnPath(Path, mediaType)` / `OnUrl(URI, mediaType)`）。
   - 口径：**框架不读宿主文件系统**——`OnPath` 只是宿主显式递进来的引用（沙箱与写前观察门在 `mos4j-tool` 上层）；音频 / 视频 / PDF **禁止走 base64 塞进 `ContentPart`**（内存翻倍 + 审计想序列化它）。
-- [ ] **T29.2.2 二进制流与传输层扩展**
+  - 落地补记：`InMemory` 构造即拷贝（防御性）；`toString` 只报类型与长度（不进日志）；空内容 fail-closed。
+- [x] **T29.2.2 二进制流与传输层扩展**
   - 落点：`BinaryStreamEmitter`（`emit(byte[] chunk)`，不复用 `StreamChunk`——它是 `String delta`）；`transport.HttpTransport` 增 `sendBinary` / `sendMultipart`（鉴权头、超时、取消三件事**只在这一层实现一次**）。
   - 口径：**不引入音频编解码**（不拉 ffmpeg / JNI），只透传字节；采样率与格式由 `Config` 与调用方决定。
-- [ ] **T29.2.3 三族契约**
+  - 落地补记：`transport.MultipartBody` / `MultipartPart` 负责拼 multipart（文件名清洗：不带路径分隔符与控制字符）；`HttpResponseBody` 增 `headers`（有的协议把轮询地址放在响应头里），旧两参构造保留。
+- [x] **T29.2.3 三族契约**
   - `SpeechModel.synthesize(SpeechRequest) → Artifact`（TTS：产物一律 `Artifact.InMemory`，落盘归宿主）；`TranscribeModel.transcribe(Source[, ct]) → Transcript(String text, Usage usage, List<Segment> segments)`（ASR）；`FileModel.parse(Source) → ParsedDocument(List<Block> blocks, Usage)`（文件解析）。
   - 口径：TTS 的 SSE 音频块（`audio.delta` 那类）走 `BinaryStreamEmitter`；文件解析若为异步（部分厂商）**不在本批**（等 T29.3 的 `TaskPoller`）。
-- [ ] **T29.2.4 守护测试**：multipart 报文断言（边界 / 头 / 文件名 / `Content-Type`）；二进制响应体直通（非 JSON 信封）；中途取消（`CancellationToken` 中断在途上传 / 下载）；`Source` 三形态各自路径；大对象不进日志（长度 + 类型，不回显字节）；空输入 fail-closed。
-- [ ] **T29.2.5 examples**：`examples/speech`（TTS 出 `Artifact` + 宿主落盘演示；ASR 用本地假端点回放）。
+  - **落地偏差（重要）**：文件解析**改成了异步**——`FileModel.submit(Source)` / `refresh(FileHandle)`，
+    没有同步的 `parse`。真实协议几乎都是「提交 → 排队 → 解析 → 取结果」（大 PDF 要几十秒到几分钟），
+    做成同步调用等于在框架里塞一个隐式轮询循环；而「等多久」「查不动了怎么办」是宿主该决定的事。
+    **连带**：另立 `FileHandle`（不套用 `TaskHandle`——后者装的是二进制产物，
+    解析结果是结构化文本，塞进 `Artifact` 就等于拍平成 JSON 字节）。
+    `ParsedDocument` / `Block(type, text, page)` 保持原计划（**块保留页码**；没给页码时为 `null`）。
+- [x] **T29.2.4 守护测试**：multipart 报文断言（边界 / 头 / 文件名 / `Content-Type`）；二进制响应体直通（非 JSON 信封）；中途取消（`CancellationToken` 中断在途上传 / 下载）；`Source` 三形态各自路径；大对象不进日志（长度 + 类型，不回显字节）；空输入 fail-closed。
+  - 落地补记：文件解析另加四条守护——**`Operation-Location` 缺失即当场报错**（不给查不了的句柄）、未知状态落到 `UNKNOWN`、失败必带原因、密钥不进 `toString`。
+- [x] **T29.2.5 examples**：`examples/speech`（TTS 出 `Artifact` + 宿主落盘演示；ASR 用本地假端点回放；文件解析演示宿主自己的轮询循环）。
 
 ### T29.3 图像 / 视频（第 3 批：异步任务）
 
 > 本批是**状态机**风险：第一个真 `TaskPoller` 实现，且「产物落在哪、谁清理」必须由宿主决定。
 
-- [ ] **T29.3.1 契约**：`ImageModel.submit(ImageRequest[, ct]) → TaskHandle`、`VideoModel.submit(VideoRequest[, ct]) → TaskHandle`；轮询用现有 `TaskPoller`（口径不变：只「刷新一次」，退避与超时归宿主）。
-- [ ] **T29.3.2 进度不破签名**：`TaskPoller` 增缺省方法 `default TaskUpdate refreshDetailed(TaskHandle handle) { return TaskUpdate.of(refresh(handle)); }`（`TaskUpdate(TaskHandle handle, Integer progressPercent)`）；`TaskHandle` / `TaskStatus` **不改**。
-- [ ] **T29.3.3 可选轮询工具（不夺权）**：`TaskWatcher.poll(poller, handle, PollingPolicy, CancellationToken)`——把「退避 / 总超时 / `UNKNOWN` 不算终态 / 终态必带原因」四条每家都会重写一遍的逻辑收成工具；**默认不装**，宿主显式调用。
-- [ ] **T29.3.4 产物落盘策略（本批最关键的决策）**：`ArtifactSink` SPI（宿主提供 `Artifact store(Artifact)` → 返回 `Artifact.OnDisk`）；框架只产 `InMemory`，**不替宿主写盘**（沿用 T25.3 口径⑦）。不做 SPI 的代价已在 E10.10 付过：示例只能编假 PNG。
-- [ ] **T29.3.5 取消**：长时任务要能放弃——`CancellationToken` 触发时既停本地轮询，也尽力取消远端任务；取消后不得把任务报成 `FAILED`（`CANCELED` ≠ 失败）。
-- [ ] **T29.3.6 守护测试**：状态机（`UNKNOWN` 不算终态 / 终态必带原因 / 成功不带原因）；轮询耗尽与总超时；取消不误判为失败；产物形态（内存 vs 落盘）；落盘策略被调用且返回值被采用；进度缺省（不实现 `refreshDetailed` 时进度为 null 而非 0）。
-- [ ] **T29.3.7 examples**：`examples/image`（真异步流程 + 宿主 `ArtifactSink` 落盘到 `target/`；**不再编造 PNG**）。
+- [x] **T29.3.1 契约**：`ImageModel.submit(ImageRequest[, ct]) → TaskHandle`、`VideoModel.submit(VideoRequest[, ct]) → TaskHandle`；轮询用现有 `TaskPoller`（口径不变：只「刷新一次」，退避与超时归宿主）。
+  - 落地补记：`ImageModel` / `VideoModel` **直接 `extends TaskPoller`**——提交与刷新是同一个对象的两个动作（任务号与查询端点同源）。
+- [x] **T29.3.2 进度不破签名**：`TaskPoller` 增缺省方法 `default TaskUpdate refreshDetailed(TaskHandle handle) { return TaskUpdate.of(refresh(handle)); }`（`TaskUpdate(TaskHandle handle, Integer progressPercent)`）；`TaskHandle` / `TaskStatus` **不改**。
+- [x] **T29.3.3 可选轮询工具（不夺权）**：`TaskWatcher.poll(poller, handle, PollingPolicy, CancellationToken)`——把「退避 / 总超时 / `UNKNOWN` 不算终态 / 终态必带原因」四条每家都会重写一遍的逻辑收成工具；**默认不装**，宿主显式调用。
+  - 落地补记：**总超时抛 `ModelTimeoutException`**（不返回 `FAILED` 句柄——「没等到」与「服务端说失败了」是两件事）；**取消抛 `CancellationException`**（`CANCELED` ≠ 失败）。
+- [x] **T29.3.4 产物落盘策略（本批最关键的决策）**：`ArtifactSink` SPI（宿主提供 `Artifact store(Artifact)` → 返回 `Artifact.OnDisk`）；框架只产 `InMemory`，**不替宿主写盘**（沿用 T25.3 口径⑦）。不做 SPI 的代价已在 E10.10 付过：示例只能编假 PNG。
+  - 落地补记：**框架不替宿主下载 URL**——百炼适配器提供「下载产物 URL → 内存产物」的动作，落盘仍由宿主执行。
+- [x] **T29.3.5 取消**：长时任务要能放弃——`CancellationToken` 触发时既停本地轮询，也尽力取消远端任务；取消后不得把任务报成 `FAILED`（`CANCELED` ≠ 失败）。
+  - 落地补记：框架侧只保证**本地轮询可中断**（`TaskWatcher` 的退避睡眠分片检查令牌）；**尽力取消远端任务**要看厂商有没有取消端点——没有就不假装有。
+- [x] **T29.3.6 守护测试**：状态机（`UNKNOWN` 不算终态 / 终态必带原因 / 成功不带原因）；轮询耗尽与总超时；取消不误判为失败；产物形态（内存 vs 落盘）；落盘策略被调用且返回值被采用；进度缺省（不实现 `refreshDetailed` 时进度为 null 而非 0）。
+- [x] **T29.3.7 examples**：`examples/image`（真异步流程 + 宿主 `ArtifactSink` 落盘到 `target/`；**不再编造 PNG**）。
+  - 落地偏差：模块名落成 **`examples/media`**（图像与视频共享同一套异步任务与产物落盘口径，放一个模块更整齐）。
 
-### T29.4 Realtime（第 4 批：建议暂缓）
+### T29.4 Realtime（第 4 批：原写「建议暂缓」，本批做掉）
 
-- [ ] **T29.4.1 先写「不做」的边界**：`Realtime` 独立传输（WebSocket），**不**塞进 chat 的 `Request`/`Response`（它没有「一次请求一次响应」的形状）；显式声明不参与重试与缓存。
-- [ ] **T29.4.2 触发条件**：出现真实宿主需求才开工（半成品会以「偶发无响应」的形式长在宿主里）。最小面草案：`sendAudio(bytes)` / `onTextDelta` / `onAudioDelta` / `close`，双向流的背压与音频缓冲策略归宿主。
+- [x] **T29.4.1 先写「不做」的边界**：`Realtime` 独立传输（WebSocket），**不**塞进 chat 的 `Request`/`Response`（它没有「一次请求一次响应」的形状）；显式声明不参与重试与缓存。
+  - 落地补记：**帧与事件分层**——`RealtimeFrame`（文本帧 / 二进制帧）是传输事实，`RealtimeEvent` 是语义事实；**传输 SPI 可替换**（`RealtimeTransport`，缺省 `JdkWebSocketTransport`）；未知事件以 `RealtimeEvent.Raw` 原样透传。
+- [x] **T29.4.2 触发条件**：出现真实宿主需求才开工（半成品会以「偶发无响应」的形式长在宿主里）。最小面草案：`sendAudio(bytes)` / `onTextDelta` / `onAudioDelta` / `close`，双向流的背压与音频缓冲策略归宿主。
+  - 落地补记：面比草案略宽但同形——`send(RealtimeEvent)` / `receive(timeout)` / `isOpen` / `close`；
+    **`receive` 超时返回 `null`**（不是异常）；**背压与缓冲归宿主**（框架不排队音频块）。
+    方言格：`openai` → `REALTIME`（`wss://api.openai.com/v1/realtime?model=…`，缺省模型 `gpt-realtime`）。
+
+### T29.2 + T29.3 + T29.4 落地记录（2026-11-30）
+
+**基线**（四套 reactor，均 `0 失败 / 0 错误`）：默认 **1169 / 0 / 0 / 7**
+（core 20 / model **324** / runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、
+`-Pstarter` **1193**、`-Pexamples` **1248**（示例自身 **79** 条）、`-Pexamples,mcp` **1251**。
+默认 reactor 仍**恰为六模块**；依赖纪律不变（Jackson / RE2J / JDK）。
+
+**与原计划的三处偏差**（都是「计划落地时形状变了」，不是漏做）：
+
+1. **文件解析从同步改成异步**（T29.2.3）：原计划写 `FileModel.parse(Source) → ParsedDocument`。
+   真实协议几乎都是「提交 → 排队 → 解析 → 取结果」；做成同步调用等于在框架里塞一个隐式轮询循环。
+   改为 `submit` / `refresh`，等多久归宿主。
+   **连带**：另立 `FileHandle`（`TaskHandle` 装的是二进制产物，解析结果是结构化文本——
+   塞进 `Artifact` 就等于拍平成 JSON 字节，恰好丢掉这一族承诺保留的结构）。
+2. **首个文件解析方言选了 Azure 文档智能**（`azure-doc`）：它的报文形状与百炼的异步线格式不同
+   （轮询地址在**响应头** `Operation-Location` 里，不在 body 里），
+   两者各写一份适配器，不合并。
+3. **`examples/image` 落成 `examples/media`**（T29.3.7）：图像与视频共享同一套异步任务与
+   产物落盘口径，放一个模块更整齐。
+
+**矩阵真源**（`assembly.ModelSupport`，未支持组合装配期 fail-closed 并列出整张矩阵）：
+
+| 方言 | chat | 嵌入 | 重排序 | 语音合成 | 语音识别 | 图像 | 视频 | 文件解析 | 实时 |
+|---|---|---|---|---|---|---|---|---|---|
+| `openai` | ✅ | ✅ | — | ✅ | ✅ | — | — | — | ✅ |
+| `anthropic` | ✅ | — | — | — | — | — | — | — | — |
+| `gemini` | ✅ | — | — | — | — | — | — | — | — |
+| `cohere` | — | — | ✅ | — | — | — | — | — | — |
+| `dashscope` | — | — | — | — | — | ✅ | ✅ | — | — |
+| `azure-doc` | — | — | — | — | — | — | — | ✅ | — |
+
+**协议测试只碰本地假服务**：HTTP 假端点（`FakeModelServer`，含响应头支持）+
+**手写 WebSocket 假服务端**（真实握手、掩码、分片——JDK 只有客户端，不引第三方库）。
 
 ### T29 全局不做
 

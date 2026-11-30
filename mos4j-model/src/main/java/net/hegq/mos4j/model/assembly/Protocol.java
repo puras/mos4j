@@ -44,7 +44,8 @@ public enum Protocol {
             ModelKind.CHAT, "gpt-4o-mini",
             ModelKind.EMBEDDING, "text-embedding-3-small",
             ModelKind.SPEECH, "tts-1",
-            ModelKind.ASR, "whisper-1")),
+            ModelKind.ASR, "whisper-1",
+            ModelKind.REALTIME, "gpt-realtime")),
 
     /** Anthropic Messages 方言。 */
     ANTHROPIC("anthropic", Map.of(

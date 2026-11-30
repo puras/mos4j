@@ -45,19 +45,38 @@
                          #   （core / model / runtime / tool / session / agent）
 
 ./mvnw -Pstarter verify  # 额外构建按需模块 mos4j-spring-boot-starter
-./mvnw -Pexamples verify # 额外构建示例集（9 个示例 + testkit）
+./mvnw -Pexamples verify # 额外构建示例集（12 个示例 + testkit）
 ```
 
 沙箱内不能写 `~/.m2` 时用本地仓库：`mvn -Dmaven.repo.local=.m2repo verify`。
 
+## 模型族
+
+`mos4j-model` 不止 chat 一族。每族有自己的契约（形状不同就各给各的），
+方言 × kind 的支持矩阵以 `assembly.ModelSupport` 为**唯一真源**——
+未支持的组合**装配期就报错**并打出整张矩阵（不是运行时 404）。
+
+| kind | 契约 | 方言格 |
+|---|---|---|
+| chat | `ChatModel` | `openai` / `anthropic` / `gemini` |
+| 嵌入 / 重排序 | `EmbeddingModel` / `RerankModel` | `openai` / `cohere` |
+| 语音合成 / 语音识别 | `SpeechModel` / `TranscribeModel` | `openai` |
+| 文件解析 | `FileModel`（**异步**：提交 + 刷新一次） | `azure-doc` |
+| 图像 / 视频 | `ImageModel` / `VideoModel`（**异步任务**） | `dashscope` |
+| 实时 | `RealtimeModel`（**WebSocket 双向**） | `openai` |
+
+三条口径贯穿全族：**产物默认在内存**（落盘由宿主的 sink 决定）、
+**不替宿主下载 URL / 读环境变量 / 强制密钥**、**未知状态与未知事件不猜**。
+详见 [`docs/contract/API.md`](docs/contract/API.md) §3.23–§3.26。
+
 ## 示例
 
-[`examples/`](examples/README.md) 是 9 个可复制运行的示例（`minimal` / `model` / `embedding` / `chat` / `agents` / `skills` / `subagent` / `recovery` / `mcp`）：
+[`examples/`](examples/README.md) 是 12 个可复制运行的示例（`minimal` / `model` / `embedding` / `speech` / `media` / `realtime` / `chat` / `agents` / `skills` / `subagent` / `recovery` / `mcp`）：
 它们是「给人读的装配说明书」——每个目录一个 README，讲清**怎么装、装出什么、边界在哪**；
 用例用共享的脚本化模型替身（`examples/testkit`），**不碰网络**，因此能进 CI。
 
 ```bash
-./mvnw -Pexamples verify         # 9 个示例 + testkit
+./mvnw -Pexamples verify         # 12 个示例 + testkit
 ./mvnw -Pexamples,mcp verify     # 额外带 MCP 示例（自带 stdio 回声服务器）
 ```
 

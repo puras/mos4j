@@ -9,7 +9,7 @@
 ## 构建
 
 ```bash
-# 九个不依赖 MCP 的示例
+# 十二个不依赖 MCP 的示例
 ./mvnw -Pexamples verify
 
 # 连 MCP 示例一起（需要官方 MCP SDK 的构件在本机仓库里）
@@ -26,6 +26,9 @@ MCP 接入本身已并入 `mos4j-tool`（在默认 reactor 里），官方 MCP S
 | [minimal](minimal/README.md) | 一次装配，一个问题，一句回答 | `net.hegq.mos4j.examples.minimal.MinimalExample` |
 | [model](model/README.md) | 纯模型：直连 ChatModel（非流式 / 流式 / 多轮 / **循环对话** / 取消）+ 装配面（目录 / 装饰器）+ **配置常量**（`ModelConfig`） | `net.hegq.mos4j.examples.model.ModelExample`（`--loop` 进交互）、`ModelSurface`、`ModelChatLoop`、`ModelConfig` |
 | [embedding](embedding/README.md) | 嵌入与重排序：批量顺序 / 维度透传 / **下标映射** / 失败分类（第一个非 chat 族） | `net.hegq.mos4j.examples.embedding.EmbeddingExample` |
+| [speech](speech/README.md) | 语音与文档：TTS 产物落盘 / ASR 上传 / 文件解析的**宿主轮询循环** | `net.hegq.mos4j.examples.speech.SpeechExample` |
+| [media](media/README.md) | 图像与视频：**异步任务** / 产物落在哪由宿主决定 | `net.hegq.mos4j.examples.media.MediaExample` |
+| [realtime](realtime/README.md) | 实时双向：常开会话 / 事件与帧分层 / **传输层可替换** | `net.hegq.mos4j.examples.realtime.RealtimeExample` |
 | [chat](chat/README.md) | 多轮会话、审批问人、策略 | `net.hegq.mos4j.examples.chat.ChatExample` |
 | [agents](agents/README.md) | 多智能体：拆解 → 执行 → 验收 | `net.hegq.mos4j.examples.agents.AgentsExample` |
 | [skills](skills/README.md) | 技能目录：清单进提示词、正文现读 | `net.hegq.mos4j.examples.skills.SkillsExample` |
