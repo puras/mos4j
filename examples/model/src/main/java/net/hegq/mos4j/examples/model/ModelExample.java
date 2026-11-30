@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 常量优先，其次环境变量，最后协议缺省值。示例<b>不读 {@code .env}</b>。
  *
  * <p><b>分层口径</b>：{@code ChatModel} 协议无关——同一个调用面，换协议只是换装配
- * （OpenAI / Anthropic / Gemini 各自的 Config + ChatModel）。能力缺口 fail-closed：
+ * （OpenAI / Anthropic / Gemini Interactions / Gemini GenerateContent 各自的 Config + ChatModel）。能力缺口 fail-closed：
  * 要流式就先问 {@code supports(Capability.STREAMING)}，不支持的协议直接不用，
  * 不「试试看能不能用」。
  *
@@ -57,12 +57,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  * java -cp "examples/model/target/classes:$(cat cp.txt)" \
  *      net.hegq.mos4j.examples.model.ModelExample --loop
  * </pre>
- * 把 {@link ModelConfig#PROTOCOL} 改成 {@code anthropic} / {@code gemini} 即换协议
- * （分别要配 ANTHROPIC_API_KEY / GEMINI_API_KEY）。
+ * 把 {@link ModelConfig#PROTOCOL} 改成 {@code anthropic} / {@code gemini} / {@code gemini-generatecontent} 即换协议
+ * （分别要配 ANTHROPIC_API_KEY / GEMINI_API_KEY / GEMINI_GENERATE_CONTENT_API_KEY）。
  */
 public final class ModelExample {
 
-    /** 协议名（openai | anthropic | gemini；换协议只改 {@link ModelConfig#PROTOCOL}）。 */
+    /** 协议名（openai | anthropic | gemini | gemini-generatecontent；换协议只改 {@link ModelConfig#PROTOCOL}）。 */
     public static final String PROTOCOL = ModelConfig.PROTOCOL;
 
     /** 系统提示词（纯模型照样可以带：system 消息就是消息列表的第一条）。 */
@@ -390,9 +390,9 @@ public final class ModelExample {
     }
 
     /**
-     * 统一调用面（用例走这条：同一份流程在三个协议替身上都能跑通）。
+     * 统一调用面（用例走这条：同一份流程在四个协议替身上都能跑通）。
      *
-     * @param protocol 协议名（openai / anthropic / gemini）
+     * @param protocol 协议名（openai / anthropic / gemini / gemini-generatecontent）
      * @param model    该协议的模型实例
      * @param question 问题
      * @return 助手回答文本
@@ -400,7 +400,7 @@ public final class ModelExample {
     public static String run(String protocol, ChatModel model, String question) {
         // 协议清单在模型域那一份真源里（Protocol），示例不再自己抄一份名字表。
         return switch (ModelConfig.resolveProtocol(protocol)) {
-            case OPENAI, ANTHROPIC, GEMINI -> chatOnce(model, question);
+            case OPENAI, ANTHROPIC, GEMINI, GEMINI_GENERATE_CONTENT -> chatOnce(model, question);
         };
     }
 

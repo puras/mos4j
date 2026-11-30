@@ -10,7 +10,7 @@
 （想带历史就把上一轮的两条消息留着拼进下一次请求）。
 
 分层口径：`ChatModel` 协议无关——同一个调用面，换协议只是换装配
-（OpenAI / Anthropic / Gemini 各自的 Config + ChatModel）。能力缺口 fail-closed：
+（OpenAI / Anthropic / Gemini Interactions / Gemini GenerateContent 各自的 Config + ChatModel）。能力缺口 fail-closed：
 要流式就先问 `supports(Capability.STREAMING)`，不支持的协议直接不用，
 不「试试看能不能用」。
 
@@ -44,8 +44,9 @@ java -cp "examples/model/target/classes:$(cat cp.txt)" \
 `cp.txt` 是运行期 classpath（`mos4j-model` 及其传递依赖），示例不自带打包脚本，
 最省事的是用 `mvn dependency:build-classpath` 生成。
 
-换协议：把 `ModelConfig.PROTOCOL` 改成 `anthropic` / `gemini`
-（分别要配 `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`）。
+换协议：把 `ModelConfig.PROTOCOL` 改成 `anthropic` / `gemini` / `gemini-generatecontent`
+（分别要配 `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` / `GEMINI_GENERATE_CONTENT_API_KEY`）。
+`gemini` 是 Interactions（主线），`gemini-generatecontent` 是旧线格式（`candidates[]` + `finishReason`）。
 
 ## 循环对话怎么用
 
@@ -78,9 +79,9 @@ java -cp "examples/model/target/classes:$(cat cp.txt)" \
 
 | 常量 | 作用 |
 | --- | --- |
-| `PROTOCOL` | 用哪个方言（`openai` / `anthropic` / `gemini`） |
+| `PROTOCOL` | 用哪个方言（`openai` / `anthropic` / `gemini` / `gemini-generatecontent`） |
 | `OPENAI_API_KEY` / `_BASE_URL` / `_MODEL` | OpenAI 方言的三个连接项 |
-| `ANTHROPIC_*` / `GEMINI_*` | 另两个方言的同名三项 |
+| `ANTHROPIC_*` / `GEMINI_*` | 另两个方言的同名三项（`GEMINI_*` 指 Interactions 主线；旧方言只走环境变量 `GEMINI_GENERATE_CONTENT_*`，示例不给常量） |
 | `DEFAULT_*_MODEL` | ~~缺省模型名~~ **已取消**：模型名没有兑底，常量与环境变量都空就装配期报错（框架不猜各家账号上有哪些模型） |
 | `ENV_*` | 环境变量名（**引用框架真源** `Protocol.apiKeyEnv()` 等；示例不读 `.env`） |
 | `SYSTEM_PROMPT` | 系统提示词（system 消息就是消息列表第一条） |

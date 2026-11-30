@@ -37,11 +37,12 @@ class ModelSurfaceTest {
     // ------------------------------------------------------------------ 装配
 
     @Test
-    @DisplayName("注册表：三个方言都注册了，按名字装配；未注册的名字 fail-closed 并列出已有名字")
+    @DisplayName("注册表：四个方言都注册了，按名字装配；未注册的名字 fail-closed 并列出已有名字")
     void registryAssemblesByProviderName() throws Exception {
         ModelRegistry<ChatModel> registry = ModelSurface.registry();
 
-        assertEquals(List.of("anthropic", "gemini", "openai"), registry.names());
+        assertEquals(List.of("anthropic", "gemini", "gemini-generatecontent", "openai"),
+                registry.names());
 
         // 构造不发请求：这里验证的是「名字 → 工厂」这条通路，不是网络
         ChatModel openai = registry.create("openai",

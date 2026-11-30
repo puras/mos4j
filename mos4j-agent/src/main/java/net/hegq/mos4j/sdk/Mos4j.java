@@ -81,8 +81,10 @@ public final class Mos4j {
         OPENAI(net.hegq.mos4j.model.assembly.Protocol.OPENAI),
         /** Anthropic Messages。 */
         ANTHROPIC(net.hegq.mos4j.model.assembly.Protocol.ANTHROPIC),
-        /** Gemini GenerateContent。 */
-        GEMINI(net.hegq.mos4j.model.assembly.Protocol.GEMINI);
+        /** Gemini Interactions（Google 当前的对话主线）。 */
+        GEMINI(net.hegq.mos4j.model.assembly.Protocol.GEMINI),
+        /** Gemini GenerateContent（旧协议；存量网关与宿主仍在用）。 */
+        GEMINI_GENERATE_CONTENT(net.hegq.mos4j.model.assembly.Protocol.GEMINI_GENERATE_CONTENT);
 
         private final net.hegq.mos4j.model.assembly.Protocol protocol;
 
@@ -174,7 +176,7 @@ public final class Mos4j {
      * @param baseUrl        基地址（可空 = 协议官方地址）
      * @param model          模型名（可空 = 环境变量；再空就报错，不猜协议常用名）
      * @param env            环境快照（可空 = 空表）
-     * @param requireFinish  Gemini：是否要求结束原因（可空 = 要求；false = 逃生阀，给不报 finishReason 的网关用）
+     * @param requireFinish  gemini-generatecontent（旧协议）：是否要求结束原因（可空 = 要求；false = 逃生阀，给不报 finishReason 的网关用）
      * @return 装配好的模型
      */
     public static ChatModel defaultModel(Protocol protocol, String apiKey, String baseUrl,
@@ -184,19 +186,22 @@ public final class Mos4j {
         net.hegq.mos4j.model.assembly.Protocol effective = protocol == null
                 ? net.hegq.mos4j.model.assembly.Protocol.OPENAI
                 : protocol.toProtocol();
-        if (requireFinish != null && effective != net.hegq.mos4j.model.assembly.Protocol.GEMINI) {
+        if (requireFinish != null
+                && effective != net.hegq.mos4j.model.assembly.Protocol.GEMINI_GENERATE_CONTENT) {
             // 静默忽略比报错难查得多：宿主以为自己开了逃生阀，实际请求里没这个参数。
             throw new IllegalStateException(
-                    "mos4j: requireFinish 只对 Gemini 生效（当前协议 " + effective.name() + "）。"
-                            + "显式设置一个不生效的开关，比不设置更难查。");
+                    "mos4j: requireFinish 只对 gemini-generatecontent（旧协议）生效（当前协议 "
+                            + effective.name() + "）。"
+                            + "Interactions 主线以 interaction.completed 事件收尾，不需要这个开关。");
         }
         String key = firstNonNull(apiKey, environment.get(effective.apiKeyEnv()));
         requireKey(effective.apiKeyEnv(), key);
         String base = firstNonNull(baseUrl, environment.get(effective.baseUrlEnv()));
         String name = firstNonNull(model, environment.get(effective.modelEnv()));
         ProviderConfig config = new ProviderConfig(key, base, name);
-        return effective == net.hegq.mos4j.model.assembly.Protocol.GEMINI && requireFinish != null
-                ? ChatModels.ofGemini(config, requireFinish)
+        return effective == net.hegq.mos4j.model.assembly.Protocol.GEMINI_GENERATE_CONTENT
+                && requireFinish != null
+                ? ChatModels.ofGeminiGenerateContent(config, requireFinish)
                 : ChatModels.of(effective, config);
     }
 
@@ -874,12 +879,13 @@ public final class Mos4j {
         }
 
         /**
-         * Gemini 结束原因逃生阀（可空 = 缺省，即要求结束原因）。
+         * Gemini（**旧协议** {@code gemini-generatecontent}）结束原因逃生阀
+         * （可空 = 缺省，即要求结束原因）。
          *
          * <p>对齐 Go 的 {@code Config["require_finish"]="false"}：有些网关不报 {@code finishReason}，
          * 严格要求会把正常回答当成截断（假失败）。关掉它 = 「没结束原因就当结束」。
          *
-         * <p><b>只对 Gemini 生效</b>：别的协议显式设置会直接报错（fail-fast）——
+         * <p><b>只对旧协议生效</b>：别的协议（含 Interactions 主线）显式设置会直接报错（fail-fast）——
          * 静默忽略一个没生效的开关，比报错更难查。
          *
          * @param requireFinish 是否要求结束原因
@@ -941,7 +947,7 @@ public final class Mos4j {
                 if (explicitModel != null) {
                     if (requireFinish != null) {
                         throw new IllegalStateException(
-                                "mos4j: requireFinish 只对门面自装的 Gemini 模型生效；"
+                                "mos4j: requireFinish 只对门面自装的 gemini-generatecontent（旧协议）模型生效；"
                                         + "当前用的是宿主自带的模型（model(ChatModel)），它自己管这个开关。");
                     }
                     model = explicitModel;

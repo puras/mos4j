@@ -1063,7 +1063,8 @@ runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、`-Pstarter` **
 |---|---|---|---|---|---|---|---|---|---|
 | `openai` | ✅ | ✅ | — | ✅ | ✅ | — | — | — | ✅ |
 | `anthropic` | ✅ | — | — | — | — | — | — | — | — |
-| `gemini` | ✅ | — | — | — | — | — | — | — | — |
+| `gemini` | ✅（Interactions） | — | — | — | — | — | — | — | — |
+| `gemini-generatecontent` | ✅（旧线格式） | — | — | — | — | — | — | — | — |
 | `cohere` | — | — | ✅ | — | — | — | — | — | — |
 | `dashscope` | — | — | — | — | — | ✅ | ✅ | — | — |
 | `azure-doc` | — | — | — | — | — | — | — | ✅ | — |
@@ -1086,3 +1087,30 @@ runtime 99（7 跳过）/ tool 359 / session 147 / agent 220）、`-Pstarter` **
 - 默认 reactor 仍**恰为六个模块**（新增示例只在 `-Pexamples` 里出现）。
 - 依赖纪律不变：SDK 运行时仍只有 Jackson / RE2J / JDK（MCP 的例外范围不扩大）。
 - 文档：`docs/contract/API.md` 新增对应小节（契约 + 方言格 + 矩阵 + 分层口径）、`CHANGELOG.md` 新节、各示例 README、`docs/release.md` 基线。
+
+### T30 Gemini 主线切到 Interactions（2026-11-30 已落地）
+
+- **T30.1 动因**：Google 当前主线是 **Interactions**（`POST {base}/interactions`，类型化 `steps[]`，
+  以 `interaction.completed` 事件收尾）；旧线格式（`candidates[]` + `finishReason`）仍在存量网关里跑。
+  两套线格式塞进一个适配器只能靠 `if`，因此按 **wire family（包名即方言）** 分开：
+  `protocol.gemini`（Interactions）/ `protocol.gemini.generatecontent`（旧线格式）。
+- **T30.2 破坏性变更（已拍板）**：公开协议 id 换位——`gemini` = Interactions，`gemini-generatecontent` = 旧协议；
+  `Protocol` 四值，环境变量名由 `name()` 派生（旧方言为 `GEMINI_GENERATE_CONTENT_*`）。
+- **T30.3 旧方言一字不改**：迁移只动落点 / 类名 / `PROVIDER` / 错误前缀（`candidates[0]` 取值、`finishReason` 终止判定、
+  `require_finish` 逃生阀、EOF 后读 usage 全部原样）；旧用例与语料 `git mv` 到 `gemini/generatecontent` 与
+  `model/gemini-generatecontent/`，**断言零修改**。
+- **T30.4 Interactions 契约**：模型名在 body（路径固定 `/interactions`）、`x-goog-api-key` + `api-revision: 2026-05-20`、
+  系统提示顶层 `system_instruction`、工具历史 `function_call` / `function_result` 步骤、
+  结构化输出顶层 `response_format {type:"text", mime_type, schema}`、空 `generation_config` 不下发；
+  缺省基址走 GA `/v1`（beta 面由宿主显式传 `/v1beta`）。
+- **T30.5 流完整性**：`interaction.completed` / `interaction.cancelled` / `error` 任一即完整；`isFinal()` 恒 false
+  （读到 EOF，尾随 usage 不丢）；无显式终止事件 = 截断（`i3` 语料）。
+- **T30.6 逃生阀只在旧方言入口**：`ofGeminiGenerateContent(config, requireFinish)`；`requireFinish` 不出现在 `ofGemini` 上，
+  门面把开关给错协议或宿主自带模型时 **fail-fast**（文案点名旧协议）。
+- **T30.7 测试**：新增 `GeminiInteractionsStreamRulesTest`（6）+ `L1GeminiInteractionsScenariosTest`（17，语料 `i1`/`i2`/`i3`）；
+  旧套改名后仍是 `GeminiGenerateContentStreamRulesTest`（3）+ `L1GeminiGenerateContentScenariosTest`（16）；
+  `ModelSupportTest` / `Mos4jProtocolKnobsTest` / `Mos4jAssemblyTest` / `examples/model` 跟着四方言改口径。
+- **T30.8 验证**：四套 reactor 全绿——默认 **1191 / 0 / 0 / 7**、`-Pstarter` **1216**、`-Pexamples` **1270**、
+  `-Pexamples,mcp` **1273**。本工作区 `./mvnw` 不可用（wrapper 属性被删），一律用系统 `mvn -o -B`。
+- **本批不做**：不接 Interactions 的 beta 面（Managed Agents / Decisions）、不删旧方言（存量网关在用）、
+  不动发布配置。

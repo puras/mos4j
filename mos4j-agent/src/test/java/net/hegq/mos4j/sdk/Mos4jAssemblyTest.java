@@ -4,7 +4,8 @@ import net.hegq.mos4j.model.assembly.Protocol;
 import net.hegq.mos4j.model.chat.ChatModel;
 import net.hegq.mos4j.model.chat.Request;
 import net.hegq.mos4j.model.decorate.LoggingChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
+import net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsModel;
+import net.hegq.mos4j.model.protocol.gemini.generatecontent.GeminiGenerateContentModel;
 import net.hegq.mos4j.model.protocol.openai.chat.OpenAiChatModel;
 import net.hegq.mos4j.model.protocol.openai.chat.OpenAiConfig;
 import net.hegq.mos4j.sdk.test.FakeModelServer;
@@ -116,8 +117,9 @@ class Mos4jAssemblyTest {
 
     @Test
     void defaultModelKeepsTheGeminiEscapeHatch() {
-        GeminiChatModel model = (GeminiChatModel) Mos4j.defaultModel(Mos4j.Protocol.GEMINI,
-                "k", null, "m", Map.of(), false);
+        GeminiGenerateContentModel model = (GeminiGenerateContentModel)
+                Mos4j.defaultModel(Mos4j.Protocol.GEMINI_GENERATE_CONTENT,
+                        "k", null, "m", Map.of(), false);
 
         assertFalse(model.requireFinish(), "逃生阀要真的传到模型上（不是被静默忽略的旋钮）");
     }
@@ -128,7 +130,7 @@ class Mos4jAssemblyTest {
                 () -> Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, "m", Map.of(), false));
 
         assertTrue(error.getMessage().contains("requireFinish"), error.getMessage());
-        assertTrue(error.getMessage().contains("Gemini"), error.getMessage());
+        assertTrue(error.getMessage().contains("gemini-generatecontent"), error.getMessage());
     }
 
     // ------------------------------------------------------------------ Describe 提供方
@@ -216,7 +218,9 @@ class Mos4jAssemblyTest {
     void defaultModelProducesTheConcreteProtocolModel() {
         assertInstanceOf(OpenAiChatModel.class,
                 Mos4j.defaultModel(Mos4j.Protocol.OPENAI, "k", null, "m", Map.of()));
-        assertInstanceOf(GeminiChatModel.class,
+        assertInstanceOf(GeminiInteractionsModel.class,
                 Mos4j.defaultModel(Mos4j.Protocol.GEMINI, "k", null, "m", Map.of()));
+        assertInstanceOf(GeminiGenerateContentModel.class,
+                Mos4j.defaultModel(Mos4j.Protocol.GEMINI_GENERATE_CONTENT, "k", null, "m", Map.of()));
     }
 }

@@ -64,7 +64,8 @@ class ModelSupportTest {
         assertEquals(Set.of("dashscope"), ModelSupport.dialects(ModelKind.VIDEO));
         assertEquals(Set.of("azure-doc"), ModelSupport.dialects(ModelKind.FILE));
         assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.REALTIME));
-        assertEquals(Set.of("openai", "anthropic", "gemini"), ModelSupport.dialects(ModelKind.CHAT));
+        assertEquals(Set.of("openai", "anthropic", "gemini", "gemini-generatecontent"),
+                ModelSupport.dialects(ModelKind.CHAT));
     }
 
     @Test
@@ -135,6 +136,7 @@ class ModelSupportTest {
 
         assertThrows(IllegalArgumentException.class, () -> Protocol.fromId(null));
         assertThrows(IllegalArgumentException.class, () -> Protocol.fromId("  "));
-        assertEquals(List.of("openai", "anthropic", "gemini"), Protocol.ids());
+        assertEquals(List.of("openai", "anthropic", "gemini", "gemini-generatecontent"),
+                Protocol.ids());
     }
 }

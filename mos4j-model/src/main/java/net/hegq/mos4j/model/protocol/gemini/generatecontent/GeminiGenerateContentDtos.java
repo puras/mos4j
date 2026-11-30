@@ -1,4 +1,4 @@
-package net.hegq.mos4j.model.protocol.gemini.chat;
+package net.hegq.mos4j.model.protocol.gemini.generatecontent;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -10,9 +10,9 @@ import java.util.Map;
 /**
  * Gemini 协议线格式 DTO。
  */
-final class GeminiDtos {
+final class GeminiGenerateContentDtos {
 
-    private GeminiDtos() {
+    private GeminiGenerateContentDtos() {
     }
 
     /** 生成响应（流式 chunk 与非流式响应同形）。 */

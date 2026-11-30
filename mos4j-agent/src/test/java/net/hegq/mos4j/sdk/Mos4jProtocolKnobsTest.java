@@ -24,14 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 门面协议旋钮（Q4）：{@code requireFinish}（Gemini 结束原因逃生阀）与 {@code maxTokens}
- * （输出上限，模型级配置）。
+ * 门面协议旋钮（Q4）：{@code requireFinish}（gemini-generatecontent 旧协议的结束原因逃生阀）与
+ * {@code maxTokens}（输出上限，模型级配置）。
  *
  * <p>两条纪律：
  * <ul>
  *   <li><b>配了就要真的生效</b>：门面转发的旋钮必须出现在请求里，否则宿主以为自己限了输出，
  *       其实请求里根本没这个字段；</li>
- *   <li><b>不生效的旋钮要报错</b>：把 {@code requireFinish} 用在非 Gemini 协议上，
+ *   <li><b>不生效的旋钮要报错</b>：把 {@code requireFinish} 用在别的协议上（包括 Interactions 主线），
  *       静默忽略比报错难查得多。</li>
  * </ul>
  */
@@ -122,7 +122,7 @@ class Mos4jProtocolKnobsTest {
                         .build());
 
         assertTrue(error.getMessage().contains("requireFinish"), error.getMessage());
-        assertTrue(error.getMessage().contains("Gemini"), error.getMessage());
+        assertTrue(error.getMessage().contains("gemini-generatecontent"), error.getMessage());
     }
 
     @Test
@@ -140,11 +140,11 @@ class Mos4jProtocolKnobsTest {
     }
 
     @Test
-    void requireFinishFalseIsAcceptedForGemini() throws Exception {
+    void requireFinishFalseIsAcceptedForGeminiGenerateContent() throws Exception {
         // 逃生阀本身在 LLM 层已验（g5b_requireFinishFalse_allowsMissingFinish）；
         // 这里守的是「门面能把它传到模型」这条链路不报错
         Mos4j mos4j = Mos4j.builder()
-                .protocol(Mos4j.Protocol.GEMINI)
+                .protocol(Mos4j.Protocol.GEMINI_GENERATE_CONTENT)
                 .apiKey("g-key")
                 .model("m")
                 .fileTools(false)
@@ -153,8 +153,8 @@ class Mos4jProtocolKnobsTest {
                 .env(Map.of())
                 .build();
 
-        assertEquals("gemini", mos4j.agent().describe().modelProvider(),
-                "应该装的是 Gemini 模型（Describe 报提供方 id，不报类名）: "
+        assertEquals("gemini-generatecontent", mos4j.agent().describe().modelProvider(),
+                "应该装的是旧方言模型（Describe 报提供方 id，不报类名）: "
                         + mos4j.agent().describe().modelProvider());
     }
 

@@ -617,18 +617,37 @@ public final class AnthropicChatModel implements ChatModel {   // PROVIDER = "an
     // Anthropic 口径 inputTokens 不含缓存 → freshInput = inputTokens；total 含缓存。
 }
 
-// ---- mos4j-model：Gemini 协议（T6.3）----
-public record GeminiConfig(String apiKey, String baseUrl, String model,
+// ---- mos4j-model：Gemini 协议（主线 = Interactions；旧线格式 = generatecontent 独立方言）----
+public record GeminiInteractionsConfig(String apiKey, String baseUrl, String model,
         Duration timeout, Map<String,String> extraHeaders) {
-    public static GeminiConfig of(String apiKey, String baseUrl, String model);
+    public static final String DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1";
+    public static final String API_REVISION = "2026-05-20";     // 请求头 Api-Revision
+    public static GeminiInteractionsConfig of(String apiKey, String baseUrl, String model);
+    public String interactionsUrl();      // {base}/interactions（流式与非流式同端点，靠 body 的 stream 区分）
+    public Map<String,String> headers();  // Api-Revision + x-goog-api-key + 附加头（附加头可覆盖协议头）
+}
+public final class GeminiInteractionsModel implements ChatModel {   // PROVIDER = "gemini"
+    public GeminiInteractionsModel(GeminiInteractionsConfig config);
+    // 模型名在请求体（不在 URL）；系统提示走顶层 system_instruction；
+    // 工具历史是 function_call / function_result 步骤；
+    // 结构化输出是顶层 response_format {type:"text", mime_type:"application/json", schema:…}。
+    // 流完整性：interaction.completed / interaction.cancelled / error 任一即完整；
+    // 无显式终止事件 = 截断（读到 EOF，isFinal() 恒 false，尾随 usage 不丢）。
+    // 用量：total_input_tokens 等直读，输入含缓存命中 → freshInput = 输入 - 缓存读。
+}
+
+// ---- mos4j-model：Gemini GenerateContent（旧线格式，T6.3；行为与迁移前逐字相同）----
+public record GeminiGenerateContentConfig(String apiKey, String baseUrl, String model,
+        Duration timeout, Map<String,String> extraHeaders) {
+    public static GeminiGenerateContentConfig of(String apiKey, String baseUrl, String model);
     public String streamUrl();     // {base}/models/{model}:streamGenerateContent?alt=sse
     public String generateUrl();   // {base}/models/{model}:generateContent
 }
-public final class GeminiChatModel implements ChatModel {      // PROVIDER = "gemini"
-    public GeminiChatModel(GeminiConfig config, boolean requireFinish); // 缺省 requireFinish=true
+public final class GeminiGenerateContentModel implements ChatModel {   // PROVIDER = "gemini-generatecontent"
+    public GeminiGenerateContentModel(GeminiGenerateContentConfig config, boolean requireFinish); // 缺省 true
     // 结束判定比 OpenAI/Anthropic 严：finishReason 即结束标记；require_finish=true 时
     // 流读完仍无 finishReason = 截断（g5a）；开关关掉放行（g5b 逃生阀）。
-    // Gemini 无终止哨兵：读到 EOF 为止（usageMetadata 在 finishReason 之后到达不丢）。
+    // 无终止哨兵：读到 EOF 为止（usageMetadata 在 finishReason 之后到达不丢）。
     // functionCall.args 是完整对象 → 序列化为 ToolCall.args 字符串；同 id 跨 chunk 合并。
 }
 
@@ -675,7 +694,8 @@ public interface Planner {
 public final class Mos4j {
     // 协议适配层：每个常量绑着模型域 net.hegq.mos4j.model.assembly.Protocol 的同一个枚举值
     // （toProtocol() / fromProtocol(...) / fromId(String) / ids()）；缺省 OPENAI
-    public enum Protocol { OPENAI, ANTHROPIC, GEMINI }
+    public enum Protocol { OPENAI, ANTHROPIC, GEMINI, GEMINI_GENERATE_CONTENT }
+    // GEMINI = Interactions（主线）；GEMINI_GENERATE_CONTENT = 旧线格式（id "gemini-generatecontent"）
     public static Builder builder();
     public Agent agent();                                // 一次依赖拿到可跑 Agent
     public JsonlPersistence persistence();
@@ -713,7 +733,7 @@ public final class Mos4j {
 }
 
 // ---- mos4j-agent：CLI（T6.9，单轮最小形态）----
-// 用法：mos4j --api-key KEY [--protocol openai|anthropic|gemini] [--base-url URL]
+// 用法：mos4j --api-key KEY [--protocol openai|anthropic|gemini|gemini-generatecontent] [--base-url URL]
 //           [--model NAME] [--system PROMPT] [--workspace DIR] [--log-dir DIR]
 //           [--session ID] [--no-file-tools] "输入文本"
 // 退出码：0 正常；2 用法/装配错误（缺密钥时报环境变量名）。
@@ -754,7 +774,8 @@ public final class Mos4jRunner implements AutoCloseable {
 ```
 
 **fail-closed 口径**（与 SDK 一致）：
-- 启用但无 API 密钥 → 启动失败，报错指名 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`；
+- 启用但无 API 密钥 → 启动失败，报错指名 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`
+  （旧方言走 `GEMINI_GENERATE_CONTENT_API_KEY`，变量名由 `Protocol.name()` 派生）；
 - `mos4j.approvals.required=true` 但无 `ApprovalChannel` Bean → 启动失败（不装配审批通道 = 需要人确认的调用全被拒）；
 - `mos4j.enabled=false` → 一个 Bean 都不给（状态可见，不是半残的）。
 
@@ -852,7 +873,7 @@ public Builder noPathScope(String reason);                             // 显式
 public Builder pathScope(PathScope scope);            // 宿主指定（也要探可用性）
 public Builder noPathScope();                         // 显式关闭（Describe 会声明）
 public Builder pathScopeProbe(PathScopeProbe probe);  // 注入探针（测试 / 受管宿主）
-public Builder requireFinish(Boolean requireFinish); // 只对 Gemini 生效；用错 → fail-fast
+public Builder requireFinish(Boolean requireFinish); // 只对 gemini-generatecontent（旧协议）生效；用错 → fail-fast
 public Builder maxTokens(Integer maxTokens);         // 模型级缺省 → Config → ReActPlanner → Request
 
 // 静态缺省模型装配（starter 也走这条；协议校验在这里，**唯一真源**）
@@ -869,7 +890,7 @@ Config.Builder.maxTokens(Integer maxTokens);   // → Config.defaultMaxTokens() 
 # ---- mos4j-spring-boot-starter（新增 3 个属性，共 26 个）----
 mos4j:
   path-scope: auto        # auto（缺省：探一次，不通就启动失败）| disabled（显式不装）
-  require-finish: false   # 只对 Gemini 生效；用错协议 → 启动失败
+  require-finish: false   # 只对 gemini-generatecontent（旧协议）生效；用错协议 → 启动失败
   max-tokens: 4096        # 输出上限（进每个请求）
 ```
 
@@ -887,7 +908,7 @@ mos4j --no-path-scope "输入"   # 显式不装路径强制（受限 macOS 主�
 | 探针可注入 | `Mos4j.Builder.pathScopeProbe(...)` / starter 的 `PathScopeProbe` Bean——测试与已知受管主机不必真跑 apply |
 | 动态写根 | 每次 `run()` 现取写根 + 现造 scope；写根为空 / 来源抛错 → **fail-closed**（命令不启动） |
 | 快照口径 | 静态装 / **动态装（说「已装配（动态写根）」而不是谎报未装配）** / 未装（并说清是「平台没有后端」还是「宿主显式关闭」） |
-| `requireFinish` | 只对 Gemini 生效；用在其他协议或宿主自带 `ChatModel` 上 **fail-fast**（不静默忽略） |
+| `requireFinish` | 只对 `gemini-generatecontent`（旧协议）生效；用在其他协议（含 Interactions 主线 `gemini`）或宿主自带 `ChatModel` 上 **fail-fast**（不静默忽略） |
 | `maxTokens` | 模型级缺省，链路 `sdk → Config → ReActPlanner → Request`；不配就留空（用协议自己的缺省） |
 | 请求期 scope | Go 的 `sandbox.Request.PathScope` **有意不补**（Go 自己的 shell 工具也不传它）→ 登记为有意差异（D-J8-7） |
 
@@ -1142,7 +1163,7 @@ mos4j --no-path-scope "输入"   # 显式不装路径强制（受限 macOS 主�
 
 #### 3.16.2 `ContentPart` 的四类型 × 三协议映射矩阵
 
-| type | OpenAI | Anthropic | Gemini |
+| type | OpenAI | Anthropic | Gemini（generatecontent 旧方言） |
 |---|---|---|---|
 | `text` | `{"type":"text","text":...}` | `{"type":"text","text":...}` | `{"text":...}` |
 | `image` | `image_url`（URL 优先，否则 `data:\u003cmime\u003e;base64,\u003cdata\u003e`，mime 缺省 `image/png`） | `image`（URL 源或 base64 源，mime 缺省 `image/png`） | 有 URL → `fileData`（MIME **原样**），否则 `inlineData`（mime 缺省 `image/png`） |
@@ -1152,7 +1173,7 @@ mos4j --no-path-scope "输入"   # 显式不装路径强制（受限 macOS 主�
 
 - 不变式：**绝不发空壳块**（只有 `type` 没有内容的块）。修复前 `file` 出站正是 `{"type":"file"}`。
 - Go 对照：`toOpenAIContent` / `anthropicContent` / `geminiParts`（三者对未知类型的处理都是当 `text` 兜底，此处**有意收紧**，见 SI-53）。
-- 守护用例：`OpenAiChatModelTest` 6 条（含 `audioFormat_mapsMimeToWireFormat`）、`L1AnthropicScenariosTest` 2 条、`L1GeminiScenariosTest` 5 条（含 `fileData` 与 `inlineData` 的 MIME 缺省分野）。
+- 守护用例：`OpenAiChatModelTest` 6 条（含 `audioFormat_mapsMimeToWireFormat`）、`L1AnthropicScenariosTest` 2 条、`L1GeminiGenerateContentScenariosTest` 5 条（含 `fileData` 与 `inlineData` 的 MIME 缺省分野；Interactions 侧另有 `i_multimodal_*` 三条）。
 
 
 
@@ -1190,7 +1211,8 @@ public interface StreamTermination<T> {
 |---|---|---|---|---|
 | OpenAI | `OpenAiStreamRules` | `[DONE]` / 空 data 行 → true | 恒 false（停止发生在原始层） | 无 finish_reason 且未收到哨兵 |
 | Anthropic | `AnthropicStreamRules` | 空 data 行 → true | `message_stop` | 无 stop_reason 且未收到哨兵；另有 `isErrorEvent` / `errorMessage`（流中 error 事件 = 服务端失败，非截断） |
-| Gemini | `GeminiStreamRules.termination(boolean requireFinish)` | 空 data 跳过 | 恒 false（无哨兵，读到 EOF；usageMetadata 在 finishReason 之后，提前停会丢） | `requireFinish && 无 finishReason`（逃生阀，缺省 true） |
+| Gemini（Interactions，主线） | `GeminiInteractionsStreamRules.termination()` | 空 data 跳过 | 恒 false（`interaction.completed` 收尾，读到 EOF 以免丢尾随 usage） | 无 `interaction.completed` / `interaction.cancelled` / `error` 事件（`i3` 截断语料） |
+| Gemini（generatecontent，旧方言） | `GeminiGenerateContentStreamRules.termination(boolean requireFinish)` | 空 data 跳过 | 恒 false（无哨兵，读到 EOF；usageMetadata 在 finishReason 之后，提前停会丢） | `requireFinish && 无 finishReason`（逃生阀，缺省 true） |
 
 - 口径不变（机制 M5）：**结束标记或结束原因任一到即完整；两者皆无才是截断；结束原因为空 ≠ 截断**。
 - 三个 `*ChatModel` 已全部改走 `SseEventReader` + Rules（**M5 行为零变化**，L1 全量回归绿）；终止判据只有这一份，不允許消费方各自抄。
@@ -1326,7 +1348,8 @@ public interface StreamTermination<T> {
 |---|---|---|
 | `protocol.openai` | `chat` | `OpenAiChatModel` / `OpenAiConfig` / `OpenAiDtos` / `OpenAiStreamDtos` / `OpenAiStreamRules` |
 | `protocol.anthropic` | `chat` | `AnthropicChatModel` / `AnthropicConfig` / `AnthropicDtos` / `AnthropicStreamDtos` / `AnthropicStreamRules` |
-| `protocol.gemini` | `chat` | `GeminiChatModel` / `GeminiConfig` / `GeminiDtos` / `GeminiStreamRules` |
+| `protocol.gemini` | `chat` | `GeminiInteractionsModel` / `GeminiInteractionsConfig` / `GeminiInteractionsDtos` / `GeminiInteractionsStreamRules`（主线 Interactions） |
+| `protocol.gemini.generatecontent` | `chat` | `GeminiGenerateContentModel` / `GeminiGenerateContentConfig` / `GeminiGenerateContentDtos` / `GeminiGenerateContentStreamRules`（旧线格式） |
 
 - **破坏性变更**：包路径从 `protocol.<方言>` 变为 `protocol.<方言>.chat`（全仓 import + 测试包同步改写，**0 处遗留**）；**行为零变化**。
 - **方言级共享层**（连接配置 / 鉴权 / extra body / 扩展钩子）**待第二个 kind 落地时抽取**——届时有两个实例才能定形，现在抽就是猜。
@@ -1400,7 +1423,8 @@ package net.hegq.mos4j.model.assembly;
 public enum Protocol {
     OPENAI("openai", Set.of(CHAT, EMBEDDING, SPEECH, ASR, REALTIME)),
     ANTHROPIC("anthropic", Set.of(CHAT)),
-    GEMINI("gemini", Set.of(CHAT));
+    GEMINI("gemini", Set.of(CHAT)),                                    // Interactions（主线）
+    GEMINI_GENERATE_CONTENT("gemini-generatecontent", Set.of(CHAT));   // 旧线格式（GenerateContent）
     public String id();                 // 注册表名字 / 配置里的 provider 值
     public Set<ModelKind> kinds();      // 支持的 kind（矩阵从它派生）
     public boolean supports(ModelKind kind);
@@ -1427,11 +1451,12 @@ public final class ChatModels {
     // 协议在编译期定死时：名字直白，且返回具体类型（协议专属能力直接调，不用强转）
     public static OpenAiChatModel ofOpenAI(ProviderConfig config);
     public static AnthropicChatModel ofAnthropic(ProviderConfig config);
-    public static GeminiChatModel ofGemini(ProviderConfig config);   // 缺省要求结束原因
-    public static GeminiChatModel ofGemini(ProviderConfig config, boolean requireFinish);
+    public static GeminiInteractionsModel ofGemini(ProviderConfig config);            // 主线 Interactions
+    public static GeminiGenerateContentModel ofGeminiGenerateContent(ProviderConfig config);   // 旧方言，缺省要求结束原因
+    public static GeminiGenerateContentModel ofGeminiGenerateContent(ProviderConfig config, boolean requireFinish);
     // 协议来自配置 / 注册表时（运行时才知道是哪家）
     public static ChatModel of(Protocol protocol, ProviderConfig config);
-    public static ModelRegistry standardRegistry();   // openai / anthropic / gemini
+    public static ModelRegistry standardRegistry();   // openai / anthropic / gemini / gemini-generatecontent
 }
 ```
 
@@ -1452,8 +1477,8 @@ public final class ChatModels {
 - **产出的是裸模型**：重试 / 超时 / 降级 / 观测必须由调用方显式叠加；
   工厂替宿主打开横切能力，就会出现「一次输入多次调用」而审计里看不出来。
 - **注册表只做映射**：`standardRegistry()` 就是 `name → factory`，未知名字 fail-closed 并列出已注册的名字。
-- **Gemini 逃生阀单独入口**：`ofGemini(config, requireFinish)` 而不是「所有协议都收这个参数再判断」，
-  让「给非 Gemini 设一个不生效的开关」在类型上就做不到。
+- **Gemini 逃生阀只挂在旧方言入口上**：`ofGeminiGenerateContent(config, requireFinish)` 而不是「所有协议都收这个参数再判断」——
+  Interactions 主线以 `interaction.completed` 收尾，没有结束原因这个概念；做成通用参数就等于凭空多一个能被静默忽略的旋钮。
 - **两个入口形状**：`ofOpenAI` / `ofAnthropic` / `ofGemini` 返回**具体类型**（协议在编译期定死时用）；
   泛型 `of(Protocol, ProviderConfig)` 服务「协议来自配置 / 注册表」的场景（那时没法静态挑一个方法）。
 
@@ -1462,7 +1487,7 @@ public final class ChatModels {
 | 消费方 | 用法 |
 |---|---|
 | `Mos4j.Protocol`（门面） | 每个常量**绑着** `assembly.Protocol` 的同一个枚举值（`toProtocol()` / `fromProtocol(...)` / `fromId(...)` / `ids()`）；**不是副本** |
-| `Mos4j.defaultModel(...)` | 环境变量兜底 + 密钥校验后委托 `ChatModels.of(...)` / `ofGemini(...)`；`requireFinish` 只对 Gemini 生效（用错 → fail-fast，文案不变） |
+| `Mos4j.defaultModel(...)` | 环境变量兜底 + 密钥校验后委托 `ChatModels.of(...)` / `ofGemini(...)` / `ofGeminiGenerateContent(...)`；`requireFinish` 只对 `gemini-generatecontent` 生效（用错 → fail-fast，文案点名旧协议） |
 | CLI `--protocol` | `Mos4j.Protocol.fromId(...)`；未知协议当场拒绝并列出支持的协议名 |
 | Spring Starter | `apiKeyEnvNames()` / `environmentSnapshot()` 遍历 `Mos4j.Protocol.values()` 取变量名（不再写死三行） |
 | `examples/model` | `ModelSurface.registry()` 委托 `ChatModels.standardRegistry()`；`ModelConfig` 的 `ENV_*` / `PROTOCOLS` 引用 `assembly.Protocol`（模型名不再有缺省常量） |
@@ -1475,7 +1500,7 @@ public interface ChatModel {
 }
 ```
 
-- 标准方言模型报协议 id（`openai` / `anthropic` / `gemini`）——与注册表名字、配置里的 `provider` 值同源。
+- 标准方言模型报协议 id（`openai` / `anthropic` / `gemini` / `gemini-generatecontent`）——与注册表名字、配置里的 `provider` 值同源。
 - `ChatModelDecorator` / `RetryingChatModel` / `SwitchableChatModel` **透传** `provider()`：
   套了重试 / 超时 / 观测之后类名会变，提供方不会。
 - **行为变更（相对 0.1.0 早期）**：`Agent.describe().modelProvider()` 从「实现类名」
@@ -1484,11 +1509,11 @@ public interface ChatModel {
 #### 3.22.5 验证
 
 - 「mos4j-model」新增 `AssemblyTruthTest` **24 条**（协议清单 / 环境变量名 / `fromId` 大小写与 fail-closed /
-  配置键往返与空值 / 密钥打码 / 三协议裸模型与 `provider()` / 三个专用入口与泛型入口装配一致 /
-  缺省模型名落到请求体（本地假端点）/ Gemini 逃生阀读回 /
+  配置键往返与空值 / 密钥打码 / 四协议裸模型与 `provider()` / 四个专用入口与泛型入口装配一致 /
+  缺省模型名落到请求体（本地假端点）/ 旧方言逃生阀读回 /
   标准注册表名字顺序与未知名字 fail-closed），model **148 → 172**；
 - 「mos4j-agent」新增 `Mos4jAssemblyTest` **12 条**（门面协议与模型域一一对应 / `fromId` / 环境变量兜底落到请求 /
-  缺密钥报变量名 / Gemini 逃生阀真的传到模型 / 非 Gemini 报错 / Describe 报 provider id 且装饰器不改它 /
+  缺密钥报变量名 / 旧方言逃生阀真的传到模型 / 非 `gemini-generatecontent` 用 `requireFinish` 报错 / Describe 报 provider id 且装饰器不改它 /
   宿主自带模型报自己类名）+ `MainTest` 未知协议 1 条，agent **207 → 220**；
 - 四套 reactor 复跑（2026-11-26）：默认 **1017 / 0 / 0 / 7**、`-Pstarter` **1041**、`-Pexamples` **1078**、`-Pexamples,mcp` **1081**，均为 `0 失败 / 0 错误`。
 
@@ -1634,7 +1659,7 @@ public final class RerankModels {
 }
 ```
 
-- **按族分文件**：各族构造参数不同（chat 的 Gemini 有 `requireFinish` 逃生阀），
+- **按族分文件**：各族构造参数不同（chat 的 `gemini-generatecontent` 有 `requireFinish` 逃生阀），
   统一入口只能退化成返回 `Model` 或上泛型体操。跨族统一在**口径**上，不在签名上。
 - **方言级连接配置**：OpenAI 方言抽出 `OpenAiConnection`（鉴权 / 基址 / 超时 / 附加头）——
   这是「第二个 kind 落地后」才定形的共享面（模型名不进共享面：同一条连接上 chat 与
@@ -1791,7 +1816,8 @@ public final class FileModels {
 |---|---|---|---|---|---|---|---|---|---|
 | `openai` | ✅ | ✅ | — | ✅ | ✅ | — | — | — | ✅ |
 | `anthropic` | ✅ | — | — | — | — | — | — | — | — |
-| `gemini` | ✅ | — | — | — | — | — | — | — | — |
+| `gemini` | ✅（Interactions） | — | — | — | — | — | — | — | — |
+| `gemini-generatecontent` | ✅（旧线格式） | — | — | — | — | — | — | — | — |
 | `cohere` | — | — | ✅ | — | — | — | — | — | — |
 | `dashscope` | — | — | — | — | — | ✅ | ✅ | — | — |
 | `azure-doc` | — | — | — | — | — | — | — | ✅ | — |
@@ -2065,5 +2091,5 @@ llm: 装配 openai 的 CHAT 模型要给出模型名（ProviderConfig.model，�
 | `syscall.Kill(-pgid)` | `ProcessHandle::descendants` + 逐个 destroy | **尽力而为、非原子**；写进 Javadoc 与 `Describe()` | `mos4j-runtime` 的 `DescendantsKiller.description()` → `SandboxBoundary.caveats()` → `Describe()` |
 | 版本令牌 `dev:ino:size:ctime:...` | `dev:ino:size:mtimeNs` | **不含 ctime**：JDK 的 `unix:` 视图其实能读到 `ctime`，但冻结口径不收（跨平台语义不统一，有的文件系统读操作也会更新 ctime）；代价：只改元数据、内容不变的改动检测不到。CAS 防丢失更新仍有效但非原子（M7） | `mos4j-runtime` 的 `VersionToken` → `FileSystemBoundary.caveats()` → `Describe()` |
 | 反射 Schema（Go struct tag） | 注解 `@ToolParam` + 反射 | 反射失败 fail-closed：注册失败报错，不许静默空 schema | `mos4j-tool` 的 `SchemaGenerator` / `ToolRegistry` |
-| 三协议裁剪 DTO | 每协议独立 DTO（互不同形） | 拦「日志与协议同形」被拆散（边界检查 C3） | `mos4j-model/protocol/{openai,anthropic,gemini}`（Anthropic / Gemini 属 J6） |
+| 三协议裁剪 DTO | 每协议独立 DTO（互不同形） | 拦「日志与协议同形」被拆散（边界检查 C3） | `mos4j-model/protocol/{openai,anthropic,gemini,gemini/generatecontent}`（Anthropic / Gemini 属 J6） |
 | 正则 | RE2J | 禁 `java.util.regex`（CI 门 C6） | `mos4j-tool` |

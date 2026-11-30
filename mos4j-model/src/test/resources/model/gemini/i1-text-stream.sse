@@ -1,0 +1,20 @@
+# I1 文本流（Interactions 主线）— 形状取自官方 SDK 类型（js-genai 的 InteractionSSEEvent）
+# 事件序列：interaction.created → step.start → step.delta×2 → step.stop → interaction.completed
+# 断言：content="Hello world"; deltas 拼接一致; finishReason=stop; usage 输入 5 / 输出 3 / 合计 8
+event: interaction.created
+data: {"event_type":"interaction.created","interaction":{"id":"int_1","status":"in_progress"}}
+
+event: step.start
+data: {"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}
+
+event: step.delta
+data: {"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Hello"}}
+
+event: step.delta
+data: {"event_type":"step.delta","index":0,"delta":{"type":"text","text":" world"}}
+
+event: step.stop
+data: {"event_type":"step.stop","index":0}
+
+event: interaction.completed
+data: {"event_type":"interaction.completed","interaction":{"id":"int_1","status":"completed","usage":{"total_input_tokens":5,"total_output_tokens":3,"total_tokens":8}}}

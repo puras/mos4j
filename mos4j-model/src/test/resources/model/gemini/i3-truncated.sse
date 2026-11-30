@@ -1,0 +1,10 @@
+# I3 截断流（Interactions 主线）— 流读完但没有终止事件（interaction.completed）
+# 断言：StreamTruncatedException（半截回答不能冒充完整回答）
+event: interaction.created
+data: {"event_type":"interaction.created","interaction":{"id":"int_3","status":"in_progress"}}
+
+event: step.start
+data: {"event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}
+
+event: step.delta
+data: {"event_type":"step.delta","index":0,"delta":{"type":"text","text":"半截回答"}}

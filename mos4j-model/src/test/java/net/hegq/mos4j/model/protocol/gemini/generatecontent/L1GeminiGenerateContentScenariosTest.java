@@ -1,7 +1,12 @@
-package net.hegq.mos4j.model.chat;
+package net.hegq.mos4j.model.protocol.gemini.generatecontent;
 
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiConfig;
+import net.hegq.mos4j.model.chat.Capability;
+import net.hegq.mos4j.model.chat.Message;
+import net.hegq.mos4j.model.chat.Request;
+import net.hegq.mos4j.model.chat.Response;
+import net.hegq.mos4j.model.chat.StreamTruncatedException;
+import net.hegq.mos4j.model.chat.ToolCall;
+
 import net.hegq.mos4j.model.support.FakeModelServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,20 +28,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Gemini L1 场景（协议报文照抄 Go 测试字面量，期望值由 Java 侧计算）。
+ * Gemini GenerateContent（旧方言）L1 场景（协议报文照抄 Go 测试字面量，期望值由 Java 侧计算）。
  *
  * <p><b>关键守则</b>（M5）：finishReason 即结束标记（比 OpenAI/Anthropic 更严一侧）；
  * {@code require_finish=false} 是宿主面对不报 finishReason 的网关时的逃生阀（G5b）。</p>
  */
-class L1GeminiScenariosTest {
+class L1GeminiGenerateContentScenariosTest {
 
     private FakeModelServer server;
-    private GeminiChatModel model;
+    private GeminiGenerateContentModel model;
 
     @BeforeEach
     void setUp() throws IOException {
         server = new FakeModelServer();
-        model = new GeminiChatModel(GeminiConfig.of("test-key", server.baseUrl(), "gemini-test"));
+        model = new GeminiGenerateContentModel(GeminiGenerateContentConfig.of("test-key", server.baseUrl(), "gemini-test"));
     }
 
     @AfterEach
@@ -47,7 +52,7 @@ class L1GeminiScenariosTest {
     }
 
     private static String corpus(String path) throws IOException {
-        try (InputStream in = L1GeminiScenariosTest.class.getResourceAsStream(path)) {
+        try (InputStream in = L1GeminiGenerateContentScenariosTest.class.getResourceAsStream(path)) {
             assertNotNull(in, "语料缺失: " + path);
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
@@ -55,7 +60,7 @@ class L1GeminiScenariosTest {
 
     @Test
     void g1_textStream_accumulatesParts() throws IOException {
-        server.respondSse(corpus("/model/gemini/g1-text-stream.sse"));
+        server.respondSse(corpus("/model/gemini-generatecontent/g1-text-stream.sse"));
 
         List<String> deltas = new ArrayList<>();
         Response response = model.chatStream(Request.ofUser("hi"),
@@ -73,7 +78,7 @@ class L1GeminiScenariosTest {
 
     @Test
     void g2_functionCall_completeJsonObjectArgs() throws IOException {
-        server.respondSse(corpus("/model/gemini/g2-function-call.sse"));
+        server.respondSse(corpus("/model/gemini-generatecontent/g2-function-call.sse"));
 
         Response response = model.chatStream(Request.ofUser("calc"), chunk -> {
         });
@@ -90,7 +95,7 @@ class L1GeminiScenariosTest {
 
     @Test
     void g5a_truncated_throwsWhenRequireFinish() throws IOException {
-        server.respondSse(corpus("/model/gemini/g5a-truncated.sse"));
+        server.respondSse(corpus("/model/gemini-generatecontent/g5a-truncated.sse"));
 
         // 缺省 require_finish=true：流读完仍无 finishReason = 截断
         StreamTruncatedException error = assertThrows(StreamTruncatedException.class,
@@ -101,10 +106,10 @@ class L1GeminiScenariosTest {
 
     @Test
     void g5b_requireFinishFalse_allowsMissingFinish() throws IOException {
-        server.respondSse(corpus("/model/gemini/g5b-require-finish-false.sse"));
+        server.respondSse(corpus("/model/gemini-generatecontent/g5b-require-finish-false.sse"));
 
-        GeminiChatModel lax = new GeminiChatModel(
-                GeminiConfig.of("test-key", server.baseUrl(), "gemini-test"), false);
+        GeminiGenerateContentModel lax = new GeminiGenerateContentModel(
+                GeminiGenerateContentConfig.of("test-key", server.baseUrl(), "gemini-test"), false);
 
         Response response = lax.chatStream(Request.ofUser("hi"), chunk -> {
         });

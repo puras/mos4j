@@ -99,9 +99,9 @@ public class Mos4jProperties {
     private PathScopeMode pathScope = PathScopeMode.AUTO;
 
     /**
-     * Gemini 结束原因逃生阀（可空 = 缺省，即要求结束原因）。
+     * `gemini-generatecontent`（旧协议）的结束原因逃生阀（可空 = 缺省，即要求结束原因）。
      *
-     * <p>只对 Gemini 生效；用在别的协议上会在启动时报错（不静默忽略）。
+     * <p>只对旧协议生效；用在别的协议（含 Interactions 主线 `gemini`）上会在启动时报错（不静默忽略）。
      */
     private Boolean requireFinish;
 

@@ -66,7 +66,7 @@
     <!-- Spring Boot 版本（只供按需模块 mos4j-spring-boot-starter 使用；
          SDK 六模块不依赖 Spring——依赖纪律 I7）
          4.1.x = Spring Framework 7 / Jakarta EE 11 线；4.1.2 是 4.1 线最新补丁版。 -->
-    <spring-boot.version>4.1.2</spring-boot.version>
+    <spring-boot.version>4.1.0</spring-boot.version>
 
     <!-- 官方 MCP Java SDK 版本（mos4j-tool 用；optional，不传递给下游宿主）。
          2.2.0 = 当前最新稳定版（2026-11-18 由 2.1.0 升级；2.2.0-M1/M2 是旧里程碑版）。

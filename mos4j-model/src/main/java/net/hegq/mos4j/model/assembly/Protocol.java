@@ -47,8 +47,22 @@ public enum Protocol {
     /** Anthropic Messages 方言。 */
     ANTHROPIC("anthropic", Set.of(ModelKind.CHAT)),
 
-    /** Gemini GenerateContent 方言。 */
-    GEMINI("gemini", Set.of(ModelKind.CHAT));
+    /**
+     * Gemini Interactions 方言（Google 当前的对话主线）。
+     *
+     * <p>端点 {@code POST {base}/interactions}，响应是类型化 {@code steps[]}，
+     * 流以 {@code interaction.completed} 事件收尾。
+     */
+    GEMINI("gemini", Set.of(ModelKind.CHAT)),
+
+    /**
+     * Gemini GenerateContent 方言（**旧协议**）。
+     *
+     * <p>端点 {@code POST {base}/models/{model}:generateContent}，响应是 {@code candidates[]}，
+     * 结束靠 {@code finishReason}。主线换成 Interactions 后它仍然保留：
+     * 存量网关与宿主还在用这条线格式，所以单独给一个协议 id，不与主线混用。
+     */
+    GEMINI_GENERATE_CONTENT("gemini-generatecontent", Set.of(ModelKind.CHAT));
 
     /** 提供方 id（注册表名字 / 配置文件里的 {@code provider} 值）。 */
     private final String id;

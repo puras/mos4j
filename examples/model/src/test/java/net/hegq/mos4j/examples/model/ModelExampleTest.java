@@ -13,8 +13,10 @@ import net.hegq.mos4j.model.chat.Role;
 import net.hegq.mos4j.model.chat.StreamEmitter;
 import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicChatModel;
 import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicConfig;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiConfig;
+import net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsConfig;
+import net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsModel;
+import net.hegq.mos4j.model.protocol.gemini.generatecontent.GeminiGenerateContentConfig;
+import net.hegq.mos4j.model.protocol.gemini.generatecontent.GeminiGenerateContentModel;
 import net.hegq.mos4j.model.protocol.openai.chat.OpenAiChatModel;
 import net.hegq.mos4j.model.protocol.openai.chat.OpenAiConfig;
 import org.junit.jupiter.api.DisplayName;
@@ -133,7 +135,7 @@ class ModelExampleTest {
     // --------------------------------------------------- 报文层抽样（真协议 × 本地假端点）
 
     @Test
-    @DisplayName("三个协议同一调用面：各自装配、各自端点，报文带上了消息；Gemini 模型名在 URL 不在 body")
+    @DisplayName("四个协议同一调用面：各自装配、各自端点，报文带上了消息；Interactions 模型名在 body，旧方言在 URL")
     void allThreeProtocolsUseTheSameCallSurface() throws Exception {
         FakeEchoServer openaiServer = new FakeEchoServer("""
                 {"choices":[{"message":{"role":"assistant","content":"报文替身回答"},
@@ -144,6 +146,10 @@ class ModelExampleTest {
                  "stop_reason":"end_turn","stop_sequence":null,
                  "usage":{"input_tokens":3,"output_tokens":4}}""");
         FakeEchoServer geminiServer = new FakeEchoServer("""
+                {"id":"int_1","status":"completed",
+                 "steps":[{"type":"model_output","content":[{"type":"text","text":"报文替身回答"}]}],
+                 "usage":{"total_input_tokens":3,"total_output_tokens":4,"total_tokens":7}}""");
+        FakeEchoServer geminiLegacyServer = new FakeEchoServer("""
                 {"candidates":[{"content":{"parts":[{"text":"报文替身回答"}]},
                                 "finishReason":"STOP"}],
                  "usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":4,
@@ -160,7 +166,12 @@ class ModelExampleTest {
                         new AnthropicChatModel(AnthropicConfig.of("sk-test", anthropicServer.baseUrl(), "claude-test")),
                         "claude-test", "end_turn", true),
                 new ProtocolCase("gemini", geminiServer,
-                        new GeminiChatModel(GeminiConfig.of("key-test", geminiServer.baseUrl(), "gemini-test")),
+                        new GeminiInteractionsModel(
+                                GeminiInteractionsConfig.of("key-test", geminiServer.baseUrl(), "gemini-test")),
+                        "gemini-test", "stop", true),
+                new ProtocolCase("gemini-generatecontent", geminiLegacyServer,
+                        new GeminiGenerateContentModel(
+                                GeminiGenerateContentConfig.of("key-test", geminiLegacyServer.baseUrl(), "gemini-test")),
                         "gemini-test", "STOP", false));
 
         try {

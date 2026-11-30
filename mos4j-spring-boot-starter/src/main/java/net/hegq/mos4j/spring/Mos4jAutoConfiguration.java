@@ -104,7 +104,7 @@ public class Mos4jAutoConfiguration {
         } else if (properties.getRequireFinish() != null) {
             throw new IllegalStateException(
                     "mos4j: 配了 mos4j.require-finish，但模型是宿主自带的 ChatModel Bean——"
-                            + "这个开关只对 starter 自己装配的 Gemini 模型生效。"
+                            + "这个开关只对 starter 自己装配的 gemini-generatecontent（旧协议）模型生效。"
                             + "要控制它，请让 starter 装配模型（不提供 ChatModel Bean）。");
         }
 

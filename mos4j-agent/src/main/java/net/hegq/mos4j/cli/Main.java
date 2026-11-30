@@ -14,7 +14,7 @@ import java.util.List;
  * <p><b>用法</b>：</p>
  * <pre>
  *   mos4j --api-key KEY [--base-url URL] [--model NAME]
- *         [--protocol openai|anthropic|gemini] [--system PROMPT]
+ *         [--protocol openai|anthropic|gemini|gemini-generatecontent] [--system PROMPT]
  *         [--workspace DIR] [--log-dir DIR] [--no-file-tools]
  *         [--no-path-scope] [--skills DIR]... [--session ID] "一轮的输入文本"
  * </pre>
@@ -157,7 +157,7 @@ public final class Main {
                   --api-key KEY        API 密钥（缺省读 OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY）
                   --base-url URL       兼容网关地址
                   --model NAME         模型名
-                  --protocol NAME      openai（缺省）| anthropic | gemini
+                  --protocol NAME      openai（缺省）| anthropic | gemini | gemini-generatecontent（旧协议）
                   --system PROMPT      系统提示词
                   --workspace DIR      文件工具的 jail 锚点（缺省当前目录）
                   --log-dir DIR        会话日志目录（缺省 .mos4j/sessions）

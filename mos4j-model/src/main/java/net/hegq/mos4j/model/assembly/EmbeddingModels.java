@@ -42,7 +42,7 @@ public final class EmbeddingModels {
         return switch (protocol) {
             case OPENAI -> ofOpenAI(config);
             // 反例写在这里：新增 embedding 方言时，编译器会强制你在 matrix 与这里各补一格。
-            case ANTHROPIC, GEMINI -> throw new IllegalArgumentException(
+            case ANTHROPIC, GEMINI, GEMINI_GENERATE_CONTENT -> throw new IllegalArgumentException(
                     "llm: " + protocol.id() + " 方言还没有 embedding 适配器（当前矩阵: "
                             + ModelSupport.matrix() + "）");
         };

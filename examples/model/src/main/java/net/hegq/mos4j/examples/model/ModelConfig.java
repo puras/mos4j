@@ -25,7 +25,7 @@ import java.util.function.Function;
  */
 public final class ModelConfig {
 
-    /** 选哪个方言（{@code openai} | {@code anthropic} | {@code gemini}）——换协议只改这一行。 */
+    /** 选哪个方言（{@code openai} | {@code anthropic} | {@code gemini} | {@code gemini-generatecontent}）——换协议只改这一行。 */
     public static final String PROTOCOL = Protocol.OPENAI.id();
 
     /** 系统提示词（纯模型照样可以带：system 消息就是消息列表的第一条）。 */
@@ -131,7 +131,7 @@ public final class ModelConfig {
     /**
      * 解析成一份可直接交给注册表的连接配置（三档取值见类注释）。
      *
-     * @param protocol 方言名（openai / anthropic / gemini）
+     * @param protocol 方言名（openai / anthropic / gemini / gemini-generatecontent）
      * @return 连接配置（密钥已打码的 {@code toString}）
      * @throws IllegalStateException 未知方言（fail-closed，并列出支持的名字）
      */
@@ -157,6 +157,9 @@ public final class ModelConfig {
                     ANTHROPIC_MODEL, dialect.apiKeyEnv(), dialect.baseUrlEnv(),
                     dialect.modelEnv(), env);
             case GEMINI -> resolve(dialect.id(), GEMINI_API_KEY, GEMINI_BASE_URL, GEMINI_MODEL,
+                    dialect.apiKeyEnv(), dialect.baseUrlEnv(), dialect.modelEnv(), env);
+            // 旧方言（GenerateContent）：示例不给常量（存量网关自行用环境变量三项）
+            case GEMINI_GENERATE_CONTENT -> resolve(dialect.id(), "", "", "",
                     dialect.apiKeyEnv(), dialect.baseUrlEnv(), dialect.modelEnv(), env);
         };
     }

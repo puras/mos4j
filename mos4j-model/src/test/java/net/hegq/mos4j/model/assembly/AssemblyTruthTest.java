@@ -6,7 +6,8 @@ import net.hegq.mos4j.model.chat.Message;
 import net.hegq.mos4j.model.chat.Request;
 import net.hegq.mos4j.model.decorate.ChatModelDecorator;
 import net.hegq.mos4j.model.protocol.anthropic.chat.AnthropicChatModel;
-import net.hegq.mos4j.model.protocol.gemini.chat.GeminiChatModel;
+import net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsModel;
+import net.hegq.mos4j.model.protocol.gemini.generatecontent.GeminiGenerateContentModel;
 import net.hegq.mos4j.model.protocol.openai.chat.OpenAiChatModel;
 import net.hegq.mos4j.model.support.FakeModelServer;
 import org.junit.jupiter.api.Test;
@@ -37,11 +38,13 @@ class AssemblyTruthTest {
 
     @Test
     void protocolListIsTheSingleSource() {
-        assertEquals(List.of("openai", "anthropic", "gemini"), Protocol.ids(),
-                "协议清单只有一份，顺序即注册表顺序");
+        assertEquals(List.of("openai", "anthropic", "gemini", "gemini-generatecontent"),
+                Protocol.ids(), "协议清单只有一份，顺序即注册表顺序");
         assertEquals("openai", Protocol.OPENAI.id());
         assertEquals("anthropic", Protocol.ANTHROPIC.id());
         assertEquals("gemini", Protocol.GEMINI.id());
+        assertEquals("gemini-generatecontent", Protocol.GEMINI_GENERATE_CONTENT.id(),
+                "旧方言有自己的协议 id（不与主线共用一个名字）");
     }
 
     @Test
@@ -51,6 +54,8 @@ class AssemblyTruthTest {
         assertEquals("OPENAI_MODEL", Protocol.OPENAI.modelEnv());
         assertEquals("ANTHROPIC_API_KEY", Protocol.ANTHROPIC.apiKeyEnv());
         assertEquals("GEMINI_API_KEY", Protocol.GEMINI.apiKeyEnv());
+        assertEquals("GEMINI_GENERATE_CONTENT_API_KEY",
+                Protocol.GEMINI_GENERATE_CONTENT.apiKeyEnv());
     }
 
     @Test
@@ -59,6 +64,8 @@ class AssemblyTruthTest {
         assertEquals(Protocol.OPENAI, Protocol.fromId("OpenAI"));
         assertEquals(Protocol.ANTHROPIC, Protocol.fromId("  Anthropic "));
         assertEquals(Protocol.GEMINI, Protocol.fromId("GEMINI"));
+        assertEquals(Protocol.GEMINI_GENERATE_CONTENT,
+                Protocol.fromId("GEMINI-GENERATECONTENT"));
     }
 
     @Test
@@ -117,13 +124,18 @@ class AssemblyTruthTest {
                 ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, "m")).provider());
         assertEquals("gemini",
                 ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, "m")).provider());
+        assertEquals("gemini-generatecontent",
+                ChatModels.of(Protocol.GEMINI_GENERATE_CONTENT, ProviderConfig.of("k", null, "m"))
+                        .provider());
 
         assertInstanceOf(OpenAiChatModel.class,
                 ChatModels.of(Protocol.OPENAI, ProviderConfig.of("k", null, "m")));
         assertInstanceOf(AnthropicChatModel.class,
                 ChatModels.of(Protocol.ANTHROPIC, ProviderConfig.of("k", null, "m")));
-        assertInstanceOf(GeminiChatModel.class,
+        assertInstanceOf(GeminiInteractionsModel.class,
                 ChatModels.of(Protocol.GEMINI, ProviderConfig.of("k", null, "m")));
+        assertInstanceOf(GeminiGenerateContentModel.class,
+                ChatModels.of(Protocol.GEMINI_GENERATE_CONTENT, ProviderConfig.of("k", null, "m")));
     }
 
     @Test
@@ -180,18 +192,20 @@ class AssemblyTruthTest {
                 "只给空白等于没给（不能悄悄变成一个瞎猜的名字）");
     }
 
-    // ------------------------------------------------------------------ Gemini 逃生阀
+    // ------------------------------------------------------------ GenerateContent 逃生阀
 
     @Test
-    void geminiRequiresFinishByDefault() {
-        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"));
+    void geminiGenerateContentRequiresFinishByDefault() {
+        GeminiGenerateContentModel model =
+                ChatModels.ofGeminiGenerateContent(ProviderConfig.of("k", null, "m"));
 
         assertTrue(model.requireFinish(), "缺省要求结束原因（缺 finishReason 即按截断处理）");
     }
 
     @Test
-    void geminiEscapeHatchIsReal() {
-        GeminiChatModel model = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"), false);
+    void geminiGenerateContentEscapeHatchIsReal() {
+        GeminiGenerateContentModel model =
+                ChatModels.ofGeminiGenerateContent(ProviderConfig.of("k", null, "m"), false);
 
         assertFalse(model.requireFinish(), "逃生阀必须真的关掉要求（不是被忽略的旋钮）");
     }
@@ -201,12 +215,15 @@ class AssemblyTruthTest {
         // 协议在编译期定死时走这三个入口：名字直白，且不用强转就能用协议专属能力。
         OpenAiChatModel openai = ChatModels.ofOpenAI(ProviderConfig.of("k", null, "m"));
         AnthropicChatModel anthropic = ChatModels.ofAnthropic(ProviderConfig.of("k", null, "m"));
-        GeminiChatModel gemini = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"));
+        GeminiInteractionsModel gemini = ChatModels.ofGemini(ProviderConfig.of("k", null, "m"));
+        GeminiGenerateContentModel legacy =
+                ChatModels.ofGeminiGenerateContent(ProviderConfig.of("k", null, "m"));
 
         assertEquals("openai", openai.provider());
         assertEquals("anthropic", anthropic.provider());
         assertEquals("gemini", gemini.provider());
-        assertTrue(gemini.requireFinish());
+        assertEquals("gemini-generatecontent", legacy.provider());
+        assertTrue(legacy.requireFinish());
     }
 
     @Test
@@ -217,19 +234,20 @@ class AssemblyTruthTest {
                 ChatModels.of(Protocol.OPENAI, config).provider());
         assertEquals(ChatModels.ofAnthropic(config).provider(),
                 ChatModels.of(Protocol.ANTHROPIC, config).provider());
-        assertEquals(ChatModels.ofGemini(config).requireFinish(),
-                ((GeminiChatModel) ChatModels.of(Protocol.GEMINI, config)).requireFinish(),
+        assertEquals(ChatModels.ofGeminiGenerateContent(config).requireFinish(),
+                ((GeminiGenerateContentModel) ChatModels.of(Protocol.GEMINI_GENERATE_CONTENT, config))
+                        .requireFinish(),
                 "泛型入口与专用入口是同一套装配（不缺省改行为）");
     }
 
     // ------------------------------------------------------------------ 标准注册表
 
     @Test
-    void standardRegistryMapsTheThreeProtocols() {
+    void standardRegistryMapsTheStandardProtocols() {
         ModelRegistry<ChatModel> registry = ChatModels.standardRegistry();
 
-        assertEquals(List.of("anthropic", "gemini", "openai"), registry.names(),
-                "注册表只做名字 → 工厂的映射，三个标准协议都在");
+        assertEquals(List.of("anthropic", "gemini", "gemini-generatecontent", "openai"),
+                registry.names(), "注册表只做名字 → 工厂的映射，四个标准协议都在");
         assertTrue(registry.contains("openai"));
         assertFalse(registry.contains("llama.cpp"));
     }

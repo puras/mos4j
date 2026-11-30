@@ -79,8 +79,8 @@ public class ChatService {
 | 属性 | 缺省 | 说明 |
 |---|---|---|
 | `mos4j.enabled` | `true` | 总开关。`false` 时**一个 Bean 都不给**（状态可见，不是半残的） |
-| `mos4j.protocol` | `openai` | `openai` / `anthropic` / `gemini` |
-| `mos4j.api-key` | 环境变量兜底 | 优先属性，其次 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`（宿主自带 `ChatModel` 时不需要） |
+| `mos4j.protocol` | `openai` | `openai` / `anthropic` / `gemini`（Interactions）/ `gemini-generatecontent`（旧线格式） |
+| `mos4j.api-key` | 环境变量兜底 | 优先属性，其次 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`（旧方言为 `GEMINI_GENERATE_CONTENT_API_KEY`；宿主自带 `ChatModel` 时不需要） |
 | `mos4j.base-url` | 协议官方地址 | 兼容网关在这里给 |
 | `mos4j.model` | 环境变量 → 协议常用名 | 模型名 |
 | `mos4j.system-prompt` | 无 | 系统提示词 |
@@ -102,7 +102,7 @@ public class ChatService {
 | `mos4j.skills.max-body-bytes` | `65536` | 单个技能正文上限（字节）；超预算 → **调用时报错**，不回半截正文 |
 | `mos4j.skills.max-catalog-bytes` | `8192` | 进系统提示词的技能清单字节预算；超预算多级降级（只列名 → 部分条目 + 省略数 → 最小提示 → 不注入） |
 | `mos4j.path-scope` | `auto` | 路径强制（shell 命令能写哪些目录）：`auto` = 装配期探一次，能用就装、**不能用就启动失败**；`disabled` = **显式不装**（Describe 会如实声明「shell 不受路径强制保护」） |
-| `mos4j.require-finish` | 无 | Gemini 结束原因逃生阀（`false` = 不要求 `finishReason`）。**只对 Gemini 生效**：用在其他协议、或宿主自带 `ChatModel` Bean 时 **启动失败**（不静默忽略） |
+| `mos4j.require-finish` | 无 | `gemini-generatecontent`（旧协议）的结束原因逃生阀（`false` = 不要求 `finishReason`）。**只对它生效**：用在其他协议（含 Interactions 主线 `gemini`）、或宿主自带 `ChatModel` Bean 时 **启动失败**（不静默忽略） |
 | `mos4j.max-tokens` | 无 | 输出的 token 上限（模型级缺省，进每个请求）；不配 = 用协议自己的缺省 |
 
 配置元数据（IDE 提示）由 `spring-boot-configuration-processor` 生成，产物在

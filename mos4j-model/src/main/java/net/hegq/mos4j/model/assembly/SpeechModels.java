@@ -35,7 +35,7 @@ public final class SpeechModels {
         ModelSupport.require(protocol.id(), ModelKind.SPEECH);
         return switch (protocol) {
             case OPENAI -> ofOpenAI(config);
-            case ANTHROPIC, GEMINI -> throw new IllegalArgumentException(
+            case ANTHROPIC, GEMINI, GEMINI_GENERATE_CONTENT -> throw new IllegalArgumentException(
                     "llm: " + protocol.id() + " 方言还没有 TTS 适配器（当前矩阵: "
                             + ModelSupport.matrix() + "）");
         };

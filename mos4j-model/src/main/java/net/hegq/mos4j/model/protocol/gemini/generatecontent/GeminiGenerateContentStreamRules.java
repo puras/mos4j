@@ -1,9 +1,12 @@
-package net.hegq.mos4j.model.protocol.gemini.chat;
+package net.hegq.mos4j.model.protocol.gemini.generatecontent;
 
 import net.hegq.mos4j.model.wire.StreamTermination;
 
 /**
- * Gemini 协议的流终止规则（机制 M5 的 Gemini 侧）。
+ * Gemini GenerateContent（**旧方言**）的流终止规则（机制 M5 的 GenerateContent 侧）。
+ *
+ * <p>Interactions 主线有显式终止事件（{@code interaction.completed}），
+ * 不需要这里的逃生阀；本规则只服务旧方言。
  *
  * <p><b>结束原因即结束标记</b>：{@code candidates[0].finishReason}——比 OpenAI/Anthropic 严：</p>
  * <ul>
@@ -15,22 +18,22 @@ import net.hegq.mos4j.model.wire.StreamTermination;
  * {@code usageMetadata} 常在 finishReason 之后的 data 行里到达（g1 语料），
  * 见到 finishReason 就停会丢用量。</p>
  */
-public final class GeminiStreamRules {
+public final class GeminiGenerateContentStreamRules {
 
-    private GeminiStreamRules() {
+    private GeminiGenerateContentStreamRules() {
     }
 
     /**
      * 终止规则（每条流一个实例）。
      *
-     * @param requireFinish 是否要求 finishReason（GeminiChatModel 的逃生阀）
+     * @param requireFinish 是否要求 finishReason（GeminiGenerateContentModel 的逃生阀）
      */
-    public static StreamTermination<GeminiDtos.GenerateContentResponse> termination(boolean requireFinish) {
+    public static StreamTermination<GeminiGenerateContentDtos.GenerateContentResponse> termination(boolean requireFinish) {
         return new StreamTermination<>() {
             private boolean seenFinish;
 
             @Override
-            public void observe(GeminiDtos.GenerateContentResponse chunk) {
+            public void observe(GeminiGenerateContentDtos.GenerateContentResponse chunk) {
                 if (chunk.candidates() == null || chunk.candidates().isEmpty()) {
                     return;
                 }

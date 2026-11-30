@@ -1,0 +1,14 @@
+# I2 工具调用流（Interactions 主线）— 形状取自官方 SDK 类型（function_call 步骤 + arguments_delta 增量）
+# 事件序列：step.start(function_call) → step.delta(arguments_delta) → step.stop → interaction.completed
+# 断言：id=fc_1; name=calculator; args 为完整 JSON 文本 {"a":1,"b":2}; finishReason=tool_calls
+event: step.start
+data: {"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_1","name":"calculator","arguments":{}}}
+
+event: step.delta
+data: {"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"a\":1,\"b\":2}"}}
+
+event: step.stop
+data: {"event_type":"step.stop","index":0}
+
+event: interaction.completed
+data: {"event_type":"interaction.completed","interaction":{"id":"int_2","status":"completed","steps":[{"type":"function_call","id":"fc_1","name":"calculator","arguments":{"a":1,"b":2}}],"usage":{"total_input_tokens":9,"total_output_tokens":4,"total_tokens":13}}}

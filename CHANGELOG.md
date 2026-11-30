@@ -2,6 +2,46 @@
 
 本项目的版本号真源是父 POM 的 `<version>`（`net.hegq:mos4j`）。
 
+## 未发布 —— Gemini 主线切到 Interactions，GenerateContent 留作独立方言（2026-11-30）
+
+> 动因：Google 当前主线是 **Interactions**（`POST {base}/interactions`，类型化 `steps[]`，
+> 以 `interaction.completed` 事件收尾）；旧线格式（`candidates[]` + `finishReason`）仍在存量网关里跑。
+> 把两套线格式塞进一个适配器只能靠 `if`，所以按 **wire family** 分成两个方言。
+
+### 变更（破坏性：协议 id 换位）
+
+- **`gemini` = Interactions**（`protocol/gemini/` 根包）：`GeminiInteractionsModel` / `GeminiInteractionsConfig` /
+  `GeminiInteractionsDtos` / `GeminiInteractionsStreamRules`；`PROVIDER = "gemini"`。
+- **`gemini-generatecontent` = 旧协议**（`protocol/gemini/generatecontent/`）：原四类迁过去并改名为
+  `GeminiGenerateContentModel` / `…Config` / `…Dtos` / `…StreamRules`；`PROVIDER = "gemini-generatecontent"`，
+  错误前缀同步。**行为一字未改**（`candidates[0]` / `finishReason` 终止判定 / `require_finish` 逃生阀 / EOF 后读 usage）。
+- **`Protocol` 四个值**：`OPENAI` / `ANTHROPIC` / `GEMINI` / `GEMINI_GENERATE_CONTENT`；环境变量名由 `name()` 派生，
+  所以旧方言读 `GEMINI_GENERATE_CONTENT_API_KEY` / `_BASE_URL` / `_MODEL`。
+- **`ChatModels`**：`ofGemini` → Interactions；新增 `ofGeminiGenerateContent(config)` / `ofGeminiGenerateContent(config, requireFinish)`。
+- **入口缺省基址**走 GA `https://generativelanguage.googleapis.com/v1`（beta 面由宿主显式传 `/v1beta`）。
+- **门面**：`Mos4j.Protocol` 四值；`requireFinish` 只对 `GEMINI_GENERATE_CONTENT` 生效，用在别处（含主线 `gemini`）
+  或宿主自带模型上 **fail-fast**，错误文案点名旧协议与「Interactions 以 `interaction.completed` 收尾」。
+  `defaultModel` 的 Gemini 分支改走 `ofGeminiGenerateContent`（保持「旧方言才有结束原因」），CLI 用法文本补新 id。
+- **请求形状（Interactions）**：模型名在 body（路径固定 `/interactions`）、头 `x-goog-api-key` + `api-revision: 2026-05-20`、
+  系统提示走顶层 `system_instruction`、工具历史是 `function_call` / `function_result` 步骤、
+  结构化输出是顶层 `response_format {type:"text", mime_type, schema}`；空 `generation_config` 不下发。
+- **流完整性（Interactions）**：`interaction.completed` / `interaction.cancelled` / `error` 任一即完整；`isFinal()` 恒 false
+  （读到 EOF，尾随 usage 不丢）；没有显式终止事件 = 截断。
+
+### 测试
+
+- 新增 `GeminiInteractionsStreamRulesTest`（6）与 `L1GeminiInteractionsScenariosTest`（17）+ 语料
+  `model/gemini/i1-text-stream.sse` / `i2-function-call.sse` / `i3-truncated.sse`。
+- 旧测试与语料 `git mv` 到 `gemini/generatecontent` 包与 `model/gemini-generatecontent/`（`g1`/`g2`/`g5a`/`g5b`），
+  断言一字未改。
+- `ModelSupportTest` / `Mos4jProtocolKnobsTest` / `Mos4jAssemblyTest` 跟着四个方言名与「逃生阀只对旧协议」改口径；
+  `examples/model` 的报文抽样用例从「三协议」扩到「四协议」。
+
+### 基线
+
+- 四套 reactor 全绿（2026-11-30 实跑）：默认 **1191 / 0 / 0 / 7**、`-Pstarter` **1216**、`-Pexamples` **1270**、
+  `-Pexamples,mcp` **1273**；`./mvnw` 在本工作区不可用（wrapper 属性被删），用系统 `mvn -o -B`。
+
 ## 未发布 —— 取消缺省模型名：模型名是装配的必填项（2026-11-30）
 
 > 动因：`Protocol` 曾带一张「kind → 缺省模型名」的表。这是画蛇添足——各家账号上开通了

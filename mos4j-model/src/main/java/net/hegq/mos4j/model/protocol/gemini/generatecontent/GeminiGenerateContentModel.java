@@ -1,4 +1,4 @@
-package net.hegq.mos4j.model.protocol.gemini.chat;
+package net.hegq.mos4j.model.protocol.gemini.generatecontent;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -34,7 +34,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Gemini GenerateContent 协议适配器（T6.3）。
+ * Gemini GenerateContent 协议适配器（T6.3，**旧方言**）。
+ *
+ * <p><b>为什么它留在子包里</b>：Google 的对话主线已经换成 Interactions
+ * （{@link net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsModel}，放在 Gemini 根包）。
+ * GenerateContent 仍然被大量网关与存量宿主使用，所以实现保留、行为一字不改，
+ * 只是落点从 Gemini 根包下沉到 {@code protocol.gemini.generatecontent}——
+ * 包名即方言，两个方言不会互相混淆。
  *
  * <p><b>关键语义（不得擅改）</b>：</p>
  * <ul>
@@ -48,10 +54,10 @@ import java.util.Set;
  *   <li><b>usage 直读</b>：prompt/completion/total 直接映射，details 放缓存读。</li>
  * </ul>
  */
-public final class GeminiChatModel implements ChatModel {
+public final class GeminiGenerateContentModel implements ChatModel {
 
     /** 提供方标识（错误文本前缀）。 */
-    public static final String PROVIDER = "gemini";
+    public static final String PROVIDER = "gemini-generatecontent";
 
     /** 缺省开关值：流结束必须有 finishReason（比 OpenAI/Anthropic 严）。 */
     public static final boolean DEFAULT_REQUIRE_FINISH = true;
@@ -59,20 +65,20 @@ public final class GeminiChatModel implements ChatModel {
     /** 结构化输出下发的 MIME 类型（Gemini 侧的开关就是它，对齐 Go {@code ResponseMIMEType}）。 */
     private static final String JSON_MIME_TYPE = "application/json";
 
-    private final GeminiConfig config;
+    private final GeminiGenerateContentConfig config;
     private final HttpTransport transport;
     private final ObjectMapper mapper;
     private final boolean requireFinish;
 
-    public GeminiChatModel(GeminiConfig config) {
+    public GeminiGenerateContentModel(GeminiGenerateContentConfig config) {
         this(config, DEFAULT_REQUIRE_FINISH);
     }
 
-    public GeminiChatModel(GeminiConfig config, boolean requireFinish) {
+    public GeminiGenerateContentModel(GeminiGenerateContentConfig config, boolean requireFinish) {
         this(config, requireFinish, new HttpTransport(config == null ? null : config.normalized().timeout()));
     }
 
-    public GeminiChatModel(GeminiConfig config, boolean requireFinish, HttpTransport transport) {
+    public GeminiGenerateContentModel(GeminiGenerateContentConfig config, boolean requireFinish, HttpTransport transport) {
         this.config = config.normalized();
         this.transport = transport;
         this.requireFinish = requireFinish;
@@ -115,18 +121,18 @@ public final class GeminiChatModel implements ChatModel {
             String body = mapper.writeValueAsString(buildRequest(request));
             HttpTransport.HttpResponseBody raw =
                     transport.send(config.generateUrl(), body, config.headers(), false, cancellation);
-            GeminiDtos.GenerateContentResponse parsed;
+            GeminiGenerateContentDtos.GenerateContentResponse parsed;
             try (InputStream in = raw.body()) {
-                parsed = mapper.readValue(in, GeminiDtos.GenerateContentResponse.class);
+                parsed = mapper.readValue(in, GeminiGenerateContentDtos.GenerateContentResponse.class);
             }
             return toResponse(parsed);
         } catch (HttpTransport.TransportStatusException e) {
             throw new StatusError(PROVIDER, e.statusCode(), parseErrorBody(e.body()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new java.util.concurrent.CancellationException("gemini: 请求被中断");
+            throw new java.util.concurrent.CancellationException("gemini-generatecontent: 请求被中断");
         } catch (IOException e) {
-            throw new UncheckedIOException("gemini: 请求失败", e);
+            throw new UncheckedIOException("gemini-generatecontent: 请求失败", e);
         }
     }
 
@@ -140,8 +146,8 @@ public final class GeminiChatModel implements ChatModel {
     @Override
     public Response chatStream(Request request, StreamEmitter emitter, CancellationToken cancellation) {
         Accumulator acc = new Accumulator();
-        StreamTermination<GeminiDtos.GenerateContentResponse> term =
-                GeminiStreamRules.termination(requireFinish);
+        StreamTermination<GeminiGenerateContentDtos.GenerateContentResponse> term =
+                GeminiGenerateContentStreamRules.termination(requireFinish);
         try {
             String body = mapper.writeValueAsString(buildRequest(request));
             HttpTransport.HttpResponseBody raw =
@@ -153,8 +159,8 @@ public final class GeminiChatModel implements ChatModel {
                         // Gemini 无终止哨兵（不发 [DONE]）：空 data 行跳过，读到 EOF 为止
                         return true;
                     }
-                    GeminiDtos.GenerateContentResponse chunk =
-                            mapper.readValue(event.data(), GeminiDtos.GenerateContentResponse.class);
+                    GeminiGenerateContentDtos.GenerateContentResponse chunk =
+                            mapper.readValue(event.data(), GeminiGenerateContentDtos.GenerateContentResponse.class);
                     // 记下「已见到结束原因」但不停止：usageMetadata 常在
                     // finishReason 之后的 data 行里到达（g1 语料即如此）
                     term.observe(chunk);
@@ -176,15 +182,15 @@ public final class GeminiChatModel implements ChatModel {
             throw new StatusError(PROVIDER, e.statusCode(), parseErrorBody(e.body()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new java.util.concurrent.CancellationException("gemini: 流式请求被中断");
+            throw new java.util.concurrent.CancellationException("gemini-generatecontent: 流式请求被中断");
         } catch (IOException e) {
-            throw new UncheckedIOException("gemini: 流式请求失败", e);
+            throw new UncheckedIOException("gemini-generatecontent: 流式请求失败", e);
         }
 
         // M5（Gemini 侧）：finishReason 即结束标记，比 OpenAI/Anthropic 更严——
         // require_finish=true（缺省）时流读完仍无 finishReason = 截断（g5a）；
         // 开关关掉后流读完即完整（g5b，容忍上游网关丢 finishReason）。
-        // 判据在 GeminiStreamRules（wire 层消费方共用同一份）。
+        // 判据在 GeminiGenerateContentStreamRules（wire 层消费方共用同一份）。
         if (term.streamIncomplete()) {
             throw new StreamTruncatedException();
         }
@@ -194,26 +200,26 @@ public final class GeminiChatModel implements ChatModel {
     // -------------------------------------------------------------- 响应归一
 
     /** 协议响应 → 统一四元组。 */
-    private Response toResponse(GeminiDtos.GenerateContentResponse parsed) {
+    private Response toResponse(GeminiGenerateContentDtos.GenerateContentResponse parsed) {
         String content = "";
         List<ToolCall> toolCalls = null;
         String finishReason = null;
         if (parsed.candidates() != null && !parsed.candidates().isEmpty()) {
-            GeminiDtos.Candidate candidate = parsed.candidates().get(0);
+            GeminiGenerateContentDtos.Candidate candidate = parsed.candidates().get(0);
             finishReason = candidate.finishReason();
             if (candidate.content() != null && candidate.content().parts() != null) {
                 StringBuilder text = new StringBuilder();
                 List<ToolCall> calls = new ArrayList<>();
-                for (GeminiDtos.Part part : candidate.content().parts()) {
+                for (GeminiGenerateContentDtos.Part part : candidate.content().parts()) {
                     if (part.text() != null) {
                         text.append(part.text());
                     } else if (part.functionCall() != null) {
-                        GeminiDtos.FunctionCall call = part.functionCall();
+                        GeminiGenerateContentDtos.FunctionCall call = part.functionCall();
                         String args;
                         try {
                             args = call.args() == null ? "{}" : mapper.writeValueAsString(call.args());
                         } catch (JacksonException e) {
-                            throw new IllegalStateException("gemini: 序列化工具参数失败", e);
+                            throw new IllegalStateException("gemini-generatecontent: 序列化工具参数失败", e);
                         }
                         calls.add(new ToolCall(call.id() == null ? "" : call.id(),
                                 call.name() == null ? "" : call.name(), args));
@@ -234,7 +240,7 @@ public final class GeminiChatModel implements ChatModel {
     }
 
     /** 用量直读（Gemini 口径：prompt 含缓存读，freshInput = prompt - cached）。 */
-    static Usage toUsage(GeminiDtos.UsageMetadata dto) {
+    static Usage toUsage(GeminiGenerateContentDtos.UsageMetadata dto) {
         if (dto == null) {
             return new Usage(0, 0, 0, 0, null);
         }
@@ -254,8 +260,8 @@ public final class GeminiChatModel implements ChatModel {
             return "未知错误";
         }
         try {
-            GeminiDtos.GenerateContentResponse parsed =
-                    mapper.readValue(body, GeminiDtos.GenerateContentResponse.class);
+            GeminiGenerateContentDtos.GenerateContentResponse parsed =
+                    mapper.readValue(body, GeminiGenerateContentDtos.GenerateContentResponse.class);
             if (parsed.promptFeedback() != null && parsed.promptFeedback().blockReason() != null) {
                 return "请求被拦截: " + parsed.promptFeedback().blockReason();
             }
@@ -268,29 +274,29 @@ public final class GeminiChatModel implements ChatModel {
 
     // -------------------------------------------------------------- 请求构造
 
-    private GeminiDtos.GenerateContentRequest buildRequest(Request request) {
-        List<GeminiDtos.Content> contents = new ArrayList<>();
-        GeminiDtos.Content system = null;
+    private GeminiGenerateContentDtos.GenerateContentRequest buildRequest(Request request) {
+        List<GeminiGenerateContentDtos.Content> contents = new ArrayList<>();
+        GeminiGenerateContentDtos.Content system = null;
         for (Message message : request.messages()) {
             if (message.role() == Role.SYSTEM) {
-                system = new GeminiDtos.Content("user",
-                        List.of(GeminiDtos.Part.ofText(message.content() == null ? "" : message.content())));
+                system = new GeminiGenerateContentDtos.Content("user",
+                        List.of(GeminiGenerateContentDtos.Part.ofText(message.content() == null ? "" : message.content())));
                 continue;
             }
             String role = message.role() == Role.ASSISTANT ? "model" : "user";
-            contents.add(new GeminiDtos.Content(role, partsOf(message)));
+            contents.add(new GeminiGenerateContentDtos.Content(role, partsOf(message)));
         }
-        List<GeminiDtos.ToolDeclaration> tools = null;
+        List<GeminiGenerateContentDtos.ToolDeclaration> tools = null;
         if (request.tools() != null && !request.tools().isEmpty()) {
-            List<GeminiDtos.FunctionDeclaration> decls = new ArrayList<>();
+            List<GeminiGenerateContentDtos.FunctionDeclaration> decls = new ArrayList<>();
             for (var tool : request.tools()) {
-                decls.add(new GeminiDtos.FunctionDeclaration(tool.name(), tool.description(),
+                decls.add(new GeminiGenerateContentDtos.FunctionDeclaration(tool.name(), tool.description(),
                         tool.parameters()));
             }
-            tools = List.of(new GeminiDtos.ToolDeclaration(decls));
+            tools = List.of(new GeminiGenerateContentDtos.ToolDeclaration(decls));
         }
-        GeminiDtos.GenerationConfig generationConfig = generationConfigOf(request);
-        return new GeminiDtos.GenerateContentRequest(contents, system, tools, generationConfig);
+        GeminiGenerateContentDtos.GenerationConfig generationConfig = generationConfigOf(request);
+        return new GeminiGenerateContentDtos.GenerateContentRequest(contents, system, tools, generationConfig);
     }
 
     /**
@@ -302,10 +308,10 @@ public final class GeminiChatModel implements ChatModel {
      * <b>{@code name} 在 Gemini 侧没有落点</b>（协议字段里没有名字位）——
      * 不是丢了，是 Go 也没发。
      */
-    private GeminiDtos.GenerationConfig generationConfigOf(Request request) {
+    private GeminiGenerateContentDtos.GenerationConfig generationConfigOf(Request request) {
         Request.ResponseFormat format = request.responseFormat();
         if (format == null) {
-            return new GeminiDtos.GenerationConfig(request.temperature(), request.maxTokens());
+            return new GeminiGenerateContentDtos.GenerationConfig(request.temperature(), request.maxTokens());
         }
         String mimeType = null;
         Map<String, Object> schema = null;
@@ -315,7 +321,7 @@ public final class GeminiChatModel implements ChatModel {
         } else if ("json_object".equals(format.type())) {
             mimeType = JSON_MIME_TYPE;
         }
-        return new GeminiDtos.GenerationConfig(
+        return new GeminiGenerateContentDtos.GenerationConfig(
                 request.temperature(), request.maxTokens(), mimeType, schema);
     }
 
@@ -327,36 +333,36 @@ public final class GeminiChatModel implements ChatModel {
      * {@code file} <b>只</b>走 {@code fileData}（Gemini 侧的 file 就是 URI 形状）。
      * 未知类型直接报错，<b>不静默丢弃</b>——静默丢丢的是宿主的意图，比报错难查得多。</p>
      */
-    private List<GeminiDtos.Part> partsOf(Message message) {
-        List<GeminiDtos.Part> parts = new ArrayList<>();
+    private List<GeminiGenerateContentDtos.Part> partsOf(Message message) {
+        List<GeminiGenerateContentDtos.Part> parts = new ArrayList<>();
         List<ContentPart> contentParts = message.contentParts();
         if (contentParts != null && !contentParts.isEmpty()) {
             for (ContentPart part : contentParts) {
                 String type = part.type() == null ? "" : part.type();
                 switch (type) {
-                    case "text" -> parts.add(GeminiDtos.Part.ofText(part.text() == null ? "" : part.text()));
+                    case "text" -> parts.add(GeminiGenerateContentDtos.Part.ofText(part.text() == null ? "" : part.text()));
                     case "image", "audio" -> {
                         if (part.url() != null && !part.url().isEmpty()) {
                             // fileData 分支用**原样** MIME（Go: MIMEType: p.MIME）
-                            parts.add(GeminiDtos.Part.ofFileData(
+                            parts.add(GeminiGenerateContentDtos.Part.ofFileData(
                                     part.mimeType() == null ? "" : part.mimeType(), part.url()));
                         } else {
                             // inlineData 分支才补缺省 MIME（Go: mimeOr(p.MIME, "image/png")）
-                            parts.add(GeminiDtos.Part.ofImage(
+                            parts.add(GeminiGenerateContentDtos.Part.ofImage(
                                     mimeOr(part.mimeType()), part.data() == null ? "" : part.data()));
                         }
                     }
-                    case "file" -> parts.add(GeminiDtos.Part.ofFileData(
+                    case "file" -> parts.add(GeminiGenerateContentDtos.Part.ofFileData(
                             part.mimeType() == null ? "" : part.mimeType(),
                             part.url() == null ? "" : part.url()));
-                    default -> throw new IllegalArgumentException("gemini: 不支持的内容块类型: " + part.type());
+                    default -> throw new IllegalArgumentException("gemini-generatecontent: 不支持的内容块类型: " + part.type());
                 }
             }
         }
         // 工具回执：functionResponse part（response 是对象；文本结果包在 result 里）
         if (message.toolCallId() != null && !message.toolCallId().isEmpty()) {
             String name = message.toolCallId();
-            parts.add(GeminiDtos.Part.ofFunctionResponse(name,
+            parts.add(GeminiGenerateContentDtos.Part.ofFunctionResponse(name,
                     Map.of("result", message.content() == null ? "" : message.content())));
         }
         // assistant 的工具调用：functionCall part（args 反序列化回对象）
@@ -367,14 +373,14 @@ public final class GeminiChatModel implements ChatModel {
                     args = call.args() == null || call.args().isEmpty()
                             ? Map.of() : mapper.readValue(call.args(), Map.class);
                 } catch (JacksonException e) {
-                    throw new IllegalArgumentException("gemini: 工具调用参数不是合法 JSON: " + call.id());
+                    throw new IllegalArgumentException("gemini-generatecontent: 工具调用参数不是合法 JSON: " + call.id());
                 }
-                parts.add(GeminiDtos.Part.ofFunctionCall(
-                        new GeminiDtos.FunctionCall(call.id(), call.name(), args)));
+                parts.add(GeminiGenerateContentDtos.Part.ofFunctionCall(
+                        new GeminiGenerateContentDtos.FunctionCall(call.id(), call.name(), args)));
             }
         }
         if (parts.isEmpty() && message.content() != null && !message.content().isEmpty()) {
-            parts.add(GeminiDtos.Part.ofText(message.content()));
+            parts.add(GeminiGenerateContentDtos.Part.ofText(message.content()));
         }
         return parts;
     }
@@ -399,28 +405,28 @@ public final class GeminiChatModel implements ChatModel {
         private String finishReason;
         private StreamChunk lastEmitted;
 
-        void accept(GeminiDtos.GenerateContentResponse chunk) {
+        void accept(GeminiGenerateContentDtos.GenerateContentResponse chunk) {
             // 每个只产生至多一个发射块；无内容/usage-only 的 chunk 不能把上一个块再发一遍
             lastEmitted = null;
             if (chunk.candidates() != null && !chunk.candidates().isEmpty()) {
-                GeminiDtos.Candidate candidate = chunk.candidates().get(0);
+                GeminiGenerateContentDtos.Candidate candidate = chunk.candidates().get(0);
                 if (candidate.finishReason() != null && !candidate.finishReason().isEmpty()) {
                     finishReason = candidate.finishReason();
                 }
                 if (candidate.content() != null && candidate.content().parts() != null) {
                     StringBuilder text = new StringBuilder();
-                    for (GeminiDtos.Part part : candidate.content().parts()) {
+                    for (GeminiGenerateContentDtos.Part part : candidate.content().parts()) {
                         if (part.text() != null) {
                             content.append(part.text());
                             text.append(part.text());
                         } else if (part.functionCall() != null) {
-                            GeminiDtos.FunctionCall call = part.functionCall();
+                            GeminiGenerateContentDtos.FunctionCall call = part.functionCall();
                             String args;
                             try {
                                 args = call.args() == null ? "{}"
                                         : mapper.writeValueAsString(call.args());
                             } catch (JacksonException e) {
-                                throw new IllegalStateException("gemini: 序列化工具参数失败", e);
+                                throw new IllegalStateException("gemini-generatecontent: 序列化工具参数失败", e);
                             }
                             // 同 id 的 functionCall 跨 chunk 重复（g2 语料：先 {} 再全量）——
                             // 按 id 合并，后到的 args 覆盖（最后一块是最终完整对象）
@@ -443,7 +449,7 @@ public final class GeminiChatModel implements ChatModel {
                 }
             }
             if (chunk.usageMetadata() != null) {
-                GeminiDtos.UsageMetadata usage = chunk.usageMetadata();
+                GeminiGenerateContentDtos.UsageMetadata usage = chunk.usageMetadata();
                 // 直读：chunk 间覆盖（快照语义，last wins）
                 if (usage.promptTokenCount() != null) {
                     prompt = usage.promptTokenCount();
@@ -467,7 +473,7 @@ public final class GeminiChatModel implements ChatModel {
         Response toResponse() {
             Message message = new Message(Role.ASSISTANT, content.toString(), null,
                     toolCalls.isEmpty() ? null : List.copyOf(toolCalls), null, null, null);
-            GeminiDtos.UsageMetadata usage = usageSnapshot();
+            GeminiGenerateContentDtos.UsageMetadata usage = usageSnapshot();
             boolean noUsage = usage.promptTokenCount() == null && usage.candidatesTokenCount() == null
                     && usage.totalTokenCount() == null;
             return new Response(message, noUsage ? new Usage(0, 0, 0, 0, null) : toUsage(usage),
@@ -475,8 +481,8 @@ public final class GeminiChatModel implements ChatModel {
         }
 
         /** 聚合的 usage（各字段 last wins 后组装）。 */
-        GeminiDtos.UsageMetadata usageSnapshot() {
-            return new GeminiDtos.UsageMetadata(prompt, completion, total, cached, thoughts);
+        GeminiGenerateContentDtos.UsageMetadata usageSnapshot() {
+            return new GeminiGenerateContentDtos.UsageMetadata(prompt, completion, total, cached, thoughts);
         }
     }
 }

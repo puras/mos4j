@@ -1,11 +1,15 @@
-package net.hegq.mos4j.model.protocol.gemini.chat;
+package net.hegq.mos4j.model.protocol.gemini.generatecontent;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Gemini 协议的连接配置。
+ * Gemini GenerateContent（**旧方言**）的连接配置。
+ *
+ * <p>与 Interactions 的配置分开：端点不同（{@code /models/{model}:generateContent} vs
+ * {@code /interactions}）、模型名的落点也不同（路径 vs 请求体）。
+ * 主线方言见 {@link net.hegq.mos4j.model.protocol.gemini.GeminiInteractionsConfig}。
  *
  * @param apiKey       鉴权密钥（Gemini 用 {@code key} 查询参数或 {@code x-goog-api-key} 头）
  * @param baseUrl      基地址（如 {@code https://generativelanguage.googleapis.com/v1beta}）
@@ -13,7 +17,7 @@ import java.util.Map;
  * @param timeout      单次请求超时（可空 = 不设超时）
  * @param extraHeaders 附加请求头
  */
-public record GeminiConfig(
+public record GeminiGenerateContentConfig(
         String apiKey,
         String baseUrl,
         String model,
@@ -24,17 +28,17 @@ public record GeminiConfig(
     public static final String DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 
     /** 常用配置（无附加头）。 */
-    public static GeminiConfig of(String apiKey, String baseUrl, String model) {
-        return new GeminiConfig(apiKey, baseUrl, model, Duration.ofSeconds(120), Map.of());
+    public static GeminiGenerateContentConfig of(String apiKey, String baseUrl, String model) {
+        return new GeminiGenerateContentConfig(apiKey, baseUrl, model, Duration.ofSeconds(120), Map.of());
     }
 
     /** 补齐默认值。 */
-    public GeminiConfig normalized() {
+    public GeminiGenerateContentConfig normalized() {
         String base = baseUrl == null || baseUrl.isBlank() ? DEFAULT_BASE_URL : baseUrl;
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
-        return new GeminiConfig(apiKey, base, model,
+        return new GeminiGenerateContentConfig(apiKey, base, model,
                 timeout == null ? Duration.ofSeconds(120) : timeout,
                 extraHeaders == null ? Map.of() : extraHeaders);
     }

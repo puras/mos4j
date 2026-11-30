@@ -58,7 +58,7 @@
 
 | kind | 契约 | 方言格 |
 |---|---|---|
-| chat | `ChatModel` | `openai` / `anthropic` / `gemini` |
+| chat | `ChatModel` | `openai` / `anthropic` / `gemini`（Interactions）/ `gemini-generatecontent`（旧线格式） |
 | 嵌入 / 重排序 | `EmbeddingModel` / `RerankModel` | `openai` / `cohere` |
 | 语音合成 / 语音识别 | `SpeechModel` / `TranscribeModel` | `openai` |
 | 文件解析 | `FileModel`（**异步**：提交 + 刷新一次） | `azure-doc` |
