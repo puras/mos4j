@@ -30,6 +30,15 @@ public final class ModelSupport {
     /** Cohere 风格 rerank 方言的 id（Jina / vLLM / 百炼兼容 {@code /rerank}）。 */
     public static final String COHERE = "cohere";
 
+    /** OpenAI 方言的 id（与 {@link Protocol#OPENAI#id()} 同一个值——矩阵与方言枚举共用一份真源）。 */
+    public static final String OPENAI = "openai";
+
+    /** 百炼原生方言的 id（{@code /api/v1/services/…} 与 {@code /api/v1/tasks/…} 异步任务线格式）。 */
+    public static final String DASHSCOPE = "dashscope";
+
+    /** Azure 文档智能方言的 id（{@code documents:analyze} + 响应头里的轮询地址）。 */
+    public static final String AZURE_DOC = "azure-doc";
+
     /** 方言语义表（按 Chat 方言在前、非 chat 方言在后）。 */
     private static final Map<String, Set<ModelKind>> MATRIX = build();
 
@@ -134,6 +143,8 @@ public final class ModelSupport {
         // 只有 rerank 面的方言：不进 Protocol（门面是「按协议装 chat 模型」），
         // 但矩阵里必须有一格，否则 Cohere 风格的宿主需求无处登记。
         matrix.put(COHERE, Set.of(ModelKind.RERANK));
+        // Azure 文档智能：只有版面解析面（页 / 行 / 表格）进了真实适配器。
+        matrix.put(AZURE_DOC, Set.of(ModelKind.FILE));
         return java.util.Collections.unmodifiableMap(matrix);
     }
 }

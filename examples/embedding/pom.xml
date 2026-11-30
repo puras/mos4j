@@ -18,12 +18,31 @@
       <artifactId>mos4j-model</artifactId>
       <version>${project.version}</version>
     </dependency>
-    <!-- 取消令牌（core）：用例里的替身模型要实现带取消的重载 -->
+    <!-- 取消令牌（core）：模型层的公开 API 里带着 CancellationToken
+         （EmbeddingModel#embed 的取消重载），所以示例的**主代码**在运行期也要 core：
+         声明成 test scope 会把 mos4j-model 传递进来的 compile scope 顶掉，
+         结果是 IDE 里跑 main 时报 NoClassDefFoundError: net/hegq/mos4j/core/CancellationToken。
+         这里按 compile 声明；dependency:analyze 的「只在用例里用」告警在本模块豁免（见下方 plugin 配置）。 -->
     <dependency>
       <groupId>net.hegq</groupId>
       <artifactId>mos4j-core</artifactId>
       <version>${project.version}</version>
-      <scope>test</scope>
     </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <configuration>
+          <!-- mos4j-core 在本模块只被用例按名字引用（替身模型要实现带取消的重载），
+               但主代码经模型层的公开 API 在运行期也要它：analyze 只看字节码引用，
+               看不到「API 签名里带着 core 类型」这条运行期依赖，故豁免「应为 test scope」的告警。 -->
+          <ignoredNonTestScopedDependencies>
+            <ignoredNonTestScopedDependency>net.hegq:mos4j-core</ignoredNonTestScopedDependency>
+          </ignoredNonTestScopedDependencies>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

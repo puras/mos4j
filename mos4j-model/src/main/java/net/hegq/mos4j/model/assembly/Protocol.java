@@ -36,12 +36,15 @@ public enum Protocol {
     /**
      * OpenAI Chat Completions 兼容方言（缺省）。
      *
-     * <p>同一协议的 embedding 端点（{@code /embeddings}）也在这一格里——DeepSeek / 通义 /
-     * GLM / Ollama / vLLM 等兼容网关共用同一套形状。
+     * <p>同一协议的 embedding 端点（{@code /embeddings}）与音频端点
+     * （{@code /audio/speech}、{@code /audio/transcriptions}）也在这一格里——
+     * DeepSeek / 通义 / GLM / Ollama / vLLM 等兼容网关共用同一套形状。
      */
     OPENAI("openai", Map.of(
             ModelKind.CHAT, "gpt-4o-mini",
-            ModelKind.EMBEDDING, "text-embedding-3-small")),
+            ModelKind.EMBEDDING, "text-embedding-3-small",
+            ModelKind.SPEECH, "tts-1",
+            ModelKind.ASR, "whisper-1")),
 
     /** Anthropic Messages 方言。 */
     ANTHROPIC("anthropic", Map.of(

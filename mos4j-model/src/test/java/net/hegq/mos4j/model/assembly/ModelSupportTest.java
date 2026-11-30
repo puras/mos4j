@@ -22,10 +22,11 @@ class ModelSupportTest {
 
     /** 矩阵真源（表驱动：改矩阵先改这里）。 */
     private static final Map<String, Set<ModelKind>> MATRIX = Map.of(
-            "openai", Set.of(ModelKind.CHAT, ModelKind.EMBEDDING),
+            "openai", Set.of(ModelKind.CHAT, ModelKind.EMBEDDING, ModelKind.SPEECH, ModelKind.ASR),
             "anthropic", Set.of(ModelKind.CHAT),
             "gemini", Set.of(ModelKind.CHAT),
-            "cohere", Set.of(ModelKind.RERANK));
+            "cohere", Set.of(ModelKind.RERANK),
+            "azure-doc", Set.of(ModelKind.FILE));
 
     @Test
     @DisplayName("矩阵的每一格：支持关系与真源表一致")
@@ -55,6 +56,9 @@ class ModelSupportTest {
     void dialectsByKind() {
         assertEquals(Set.of("cohere"), ModelSupport.dialects(ModelKind.RERANK));
         assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.EMBEDDING));
+        assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.SPEECH));
+        assertEquals(Set.of("openai"), ModelSupport.dialects(ModelKind.ASR));
+        assertEquals(Set.of("azure-doc"), ModelSupport.dialects(ModelKind.FILE));
         assertEquals(Set.of("openai", "anthropic", "gemini"), ModelSupport.dialects(ModelKind.CHAT));
     }
 
@@ -90,6 +94,12 @@ class ModelSupportTest {
     }
 
     @Test
+    @DisplayName("方言 id 常量与 Protocol 同源（不许各抄一份）")
+    void dialectConstantsMatchTheProtocol() {
+        assertEquals(Protocol.OPENAI.id(), ModelSupport.OPENAI);
+    }
+
+    @Test
     @DisplayName("require 通过：支持组合不报错")
     void aSupportedCombinationPasses() {
         ModelSupport.require("openai", ModelKind.EMBEDDING);
@@ -102,6 +112,8 @@ class ModelSupportTest {
     void defaultModelNamesByKind() {
         assertEquals("gpt-4o-mini", Protocol.OPENAI.defaultModel(ModelKind.CHAT));
         assertEquals("text-embedding-3-small", Protocol.OPENAI.defaultModel(ModelKind.EMBEDDING));
+        assertEquals("tts-1", Protocol.OPENAI.defaultModel(ModelKind.SPEECH));
+        assertEquals("whisper-1", Protocol.OPENAI.defaultModel(ModelKind.ASR));
         assertEquals("claude-sonnet-4-5", Protocol.ANTHROPIC.defaultModel(ModelKind.CHAT));
         assertEquals("gemini-2.0-flash", Protocol.GEMINI.defaultModel(ModelKind.CHAT));
 
